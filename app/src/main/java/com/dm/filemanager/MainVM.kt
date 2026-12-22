@@ -51,6 +51,8 @@ class Tab(start: File) {
     val selected = mutableStateListOf<File>()
     /** 从应用文件夹进来时显示隐藏文件 */
     var all by mutableStateOf(false)
+    /** 打开文件夹后滚到这个文件并标出来 */
+    var focus by mutableStateOf<File?>(null)
     /** 每个文件夹看到哪里、里面有什么：返回时回到进去之前的样子 */
     val spots = HashMap<String, Pair<Int, Int>>(); val seen = HashMap<String, List<File>>()
 }
@@ -98,7 +100,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         return out
     }
     /** 批量删除：放进回收站，或彻底删除 */
-    fun erase(l: List<File>, forever: Boolean, emptyOnly: Set<File> = emptySet(), done: () -> Unit = {}) = run(if (forever) "正在彻底删除" else "正在删除", done = { r: Pair<Int, String?> ->
+    fun erase(l: List<File>, forever: Boolean, emptyOnly: Set<File> = emptySet(), done: () -> Unit = {}) = run(if (forever) "正在彻底删除" else "正在删除", done = { r: Pair<Int, String?> -> drop(l)
         message = (if (forever) "已彻底删除 ${r.first} 项" else "已把 ${r.first} 项放进回收站") + (r.second?.let { "，有的没删掉：$it" } ?: ""); done() }) { p ->
         var n = 0; var err: String? = null
         l.forEach { f -> p.say(f.name)
@@ -113,23 +115,29 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     private var upFile: File? = null; private var upAt = 0L; private var upJob: kotlinx.coroutines.Job? = null
     fun switchAuto(on: Boolean) { autoUp = on; save { putBoolean("autoUp", on) }; if (on && up == Up.FOUND && onWifi()) download() }
     private fun onWifi() = getApplication<Application>().getSystemService(android.net.ConnectivityManager::class.java)?.let { it.activeNetwork != null && !it.isActiveNetworkMetered } == true
-    /** 每次打开时检查；一直开着的话，回到软件时超过 6 小时再查 */
-    fun autoCheck() { if (testRoots == null && System.currentTimeMillis() - upAt > 6 * 3600_000L && up != Up.LOADING) checkUpdate(false) }
+    /** 每次打开都检查；放在后台超过 10 分钟再回来，也算重新打开 */
+    private var leftAt = 0L
+    fun left() { leftAt = System.currentTimeMillis() }
+    fun autoCheck() { val now = System.currentTimeMillis(); val again = upAt == 0L || (leftAt > upAt - 1 && now - leftAt > 10 * 60_000L); leftAt = Long.MAX_VALUE
+        if (testRoots != null || !again) return
+        if (update != null && up in setOf(Up.READY, Up.LOADING)) { snooze = false; askUp = true } else checkUpdate(false) }
     fun checkUpdate(byHand: Boolean = true) { if (up == Up.CHECKING || up == Up.LOADING) return
-        upAt = System.currentTimeMillis(); up = Up.CHECKING
+        upAt = System.currentTimeMillis(); up = Up.CHECKING; snooze = false
         upJob = viewModelScope.launch { val r = withContext(Dispatchers.IO) { runCatching { Update.check(BuildConfig.VERSION_NAME) } }
             val x = r.getOrNull(); if (x == null) { up = Up.FAIL; return@launch }
             if (!x.newer) { update = null; up = Up.LATEST; withContext(Dispatchers.IO) { upDir().deleteRecursively() }; return@launch }
-            update = x; up = Up.FOUND; val quiet = !byHand && sp.getString("upLater", "") == x.latest
-            if (autoUp && onWifi()) download(!quiet) else if (!quiet) askUp = true } }
+            // 一查到就弹窗，不等下载完；连着 Wi-Fi 时边弹边下载
+            update = x; up = Up.FOUND; askUp = true; if (autoUp && onWifi()) download() } }
     private fun upDir() = File(getApplication<Application>().cacheDir, "update")
     /** 只认同一个软件、版本更新的安装包；签名由系统安装时再核对 */
     private fun good(f: File) = f.isFile && getApplication<Application>().packageManager.getPackageArchiveInfo(f.path, 0)?.let { it.packageName == BuildConfig.APPLICATION_ID && Update.cmp(it.versionName ?: "", BuildConfig.VERSION_NAME) > 0 } == true
-    fun download(ask: Boolean = true) { val x = update ?: return; if (up == Up.LOADING) return; up = Up.LOADING; upPart = 0f
+    fun download() { val x = update ?: return; if (up == Up.LOADING) return; up = Up.LOADING; upPart = 0f
         upJob = viewModelScope.launch { val me = coroutineContext; val f = File(upDir(), "DM-files-${x.latest}.apk")
             val r = withContext(Dispatchers.IO) { runCatching { if (!good(f)) { upDir().deleteRecursively(); Update.fetch(x.url, f, { !me.isActive }) { p -> upPart = p }; if (!good(f)) { f.delete(); throw java.io.IOException("安装包不对") } }; f } }
-            if (r.isSuccess) { upFile = f; up = Up.READY; if (ask) askUp = true } else { r.exceptionOrNull()?.let { Log.add("下载更新", it) }; up = Up.BROKEN } } }
-    fun later() { askUp = false; update?.let { x -> save { putString("upLater", x.latest) } } }
+            if (r.isSuccess) { upFile = f; up = Up.READY; if (!snooze) askUp = true } else { r.exceptionOrNull()?.let { Log.add("下载更新", it) }; up = Up.BROKEN } } }
+    /** 点了“以后再说”：这次不再弹，下次打开软件再提醒 */
+    private var snooze = false
+    fun later() { askUp = false; snooze = true }
     fun install(c: Context) { val f = upFile?.takeIf { it.isFile }; if (f == null) { up = Up.FOUND; download(); return }
         try { c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(com.dm.filemanager.ui.uriOf(c, f), "application/vnd.android.package-archive").addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)) } catch (e: Exception) { Log.add("打开安装", e); message = "打不开安装页面，请到 GitHub 下载" } }
 
@@ -163,9 +171,12 @@ class MainVM(app: Application) : AndroidViewModel(app) {
             val s = t.files.toSet(); t.selected.removeAll { it !in s }
         }
     }
-    fun go(t: Tab, d: File) { if (t.dir == d) return; t.selected.clear(); t.error = null
+    fun go(t: Tab, d: File) { if (t.dir == d) return; t.focus = null; t.selected.clear(); t.error = null
         if (!Roots.inside(t.dir, d)) t.spots.keys.removeAll { it == d.path || it.startsWith(d.path + "/") } // 新进去的从头看，返回上层的回到原处
         val old = t.seen[d.path]; t.files = old ?: emptyList(); t.loading = old == null; t.dir = d; load(t) }
+    /** 直接打开放这个文件的文件夹 */
+    fun reveal(f: File) { val d = f.parentFile ?: return; if (!d.isDirectory) { message = "这个文件夹已经不在了"; return }
+        panes[0].tab.seen.remove(d.path); openDir(d); panes[0].tab.focus = f }
     fun openDir(d: File, all: Boolean = false) {
         active = 0; val p = panes[0]; p.tab.all = all; panes[1].tab.all = all
         if (p.tab.dir == d) load(p.tab) else go(p.tab, d)
@@ -212,7 +223,11 @@ class MainVM(app: Application) : AndroidViewModel(app) {
             r.onSuccess(done).onFailure { if (!onError(it)) { if (it !is Cancelled) Log.add(title, it); message = it.message ?: "操作失败" } }
         }
     }
-    fun trash(l: List<File>, done: () -> Unit = {}) = run("正在删除", done = { n: Int -> message = "已把 $n 项放进回收站"; done() }) { p ->
+    /** 删完马上从看得见的列表里去掉，不等重新读取 */
+    private fun drop(l: List<File>) { val gone = l.filterNot { it.exists() }.toSet(); if (gone.isEmpty()) return
+        panes.forEach { p -> p.tabs.forEach { t -> t.files = t.files.filter { it !in gone }; t.selected.removeAll { it in gone }; t.seen.replaceAll { _, v -> v.filter { it !in gone } } } }
+        recent = recent.filter { it !in gone } }
+    fun trash(l: List<File>, done: () -> Unit = {}) = run("正在删除", done = { n: Int -> drop(l); message = "已把 $n 项放进回收站"; done() }) { p ->
         l.forEach { p.say(it.name); Trash.put(it) }; l.size }
     fun paste(c: Clip, dest: File, how: Conflict) = run(if (c.move) "正在移动" else "正在复制", done = { n: Int ->
         if (c.move) clip = null; message = if (n == 0) "没有需要处理的文件" else "已${if (c.move) "移动" else "复制"} $n 项" }) { FileOps.transfer(c.files, dest, c.move, how, it) }

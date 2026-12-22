@@ -26,6 +26,8 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -148,12 +150,13 @@ object Thumb {
             if (!dense) Text(info, Modifier.padding(top = 2.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (tag != null) Text(tag, Modifier.padding(start = 8.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(7.dp)).padding(6.dp, 1.dp), fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (check != null) Checkbox(selected, { check() }) else if (selected) Icon(IcCheck, "已选中", Modifier.size(24.dp).background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape).padding(3.dp), tint = MaterialTheme.colorScheme.onPrimary) else if (mark) Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
+        if (check != null) Checkbox(selected, { check() }) else if (selected) Icon(IcCheck, "已选中", Modifier.size(24.dp).background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape).padding(3.dp), tint = MaterialTheme.colorScheme.onPrimary) else if (mark && dir) Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
     }
 }
 /** 图片、视频、最近文件用的方格墙，按日期分组 */
 @Composable fun PhotoWall(files: List<File>, sel: List<File>, onClick: (File) -> Unit, onLong: (File) -> Unit) {
-    val days = remember(files) { val d = SimpleDateFormat("yyyy年M月d日", Locale.CHINA); val now = d.format(Date()); val y = d.format(Date(System.currentTimeMillis() - 86400_000L)); files.groupBy { d.format(Date(it.lastModified())) }.map { (k, v) -> (if (k == now) "今天" else if (k == y) "昨天" else k) to v } }
+    val now0 = files.toList() // 传进来的是会变的列表，拿快照比较，删了才会跟着变
+    val days = remember(now0) { val d = SimpleDateFormat("yyyy年M月d日", Locale.CHINA); val now = d.format(Date()); val y = d.format(Date(System.currentTimeMillis() - 86400_000L)); files.groupBy { d.format(Date(it.lastModified())) }.map { (k, v) -> (if (k == now) "今天" else if (k == y) "昨天" else k) to v } }
     val gs = androidx.compose.foundation.lazy.grid.rememberLazyGridState(); KeepVisible(gs, sel.isNotEmpty(), sel.lastOrNull()?.path)
     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Adaptive(108.dp), Modifier.fillMaxSize(), gs, contentPadding = PaddingValues(12.dp, 0.dp, 12.dp, 24.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         days.forEach { (d, l) ->
@@ -162,7 +165,7 @@ object Thumb {
         }
     }
 }
-@Composable fun Tile(f: File, on: Boolean, m: Modifier, click: () -> Unit, long: () -> Unit) = Box(m.clip(RoundedCornerShape(14.dp)).combinedClickable(onClick = click, onLongClick = long)) {
+@Composable fun Tile(f: File, on: Boolean, m: Modifier, click: () -> Unit, long: () -> Unit) = Box(m.clip(RoundedCornerShape(14.dp)).semantics { contentDescription = f.name }.combinedClickable(onClick = click, onLongClick = long)) {
     Preview(f, Modifier.fillMaxSize(), 34.dp, true)
     if (Kind.of(f.name) != Kind.IMAGE && Kind.of(f.name) != Kind.VIDEO) Text(f.name, Modifier.align(Alignment.BottomStart).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f)).padding(8.dp, 5.dp), fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     else if (Kind.of(f.name) == Kind.VIDEO) Text(f.name, Modifier.align(Alignment.BottomStart).fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3000000)))).padding(8.dp, 14.dp, 8.dp, 6.dp), color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

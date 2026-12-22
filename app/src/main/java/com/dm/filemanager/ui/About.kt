@@ -41,10 +41,14 @@ fun web(c: Context, u: String, vm: MainVM) = try { c.startActivity(Intent(Intent
         Card {
             Row(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.linearGradient(LocalGrad.current)).padding(18.dp, 20.dp), verticalAlignment = Alignment.CenterVertically) { AppIcon(60.dp)
                 Column(Modifier.padding(start = 14.dp)) { Text("DM文件管理器 v$v", Modifier.clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { if (!vm.gateShown) { val n = System.currentTimeMillis(); taps = if (n - last < 1500) taps + 1 else 1; last = n; if (taps >= 7) { taps = 0; bad = null; pin = "" } } }, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White); Text("文件管理 + 快传 + 电脑连接", fontSize = 13.sp, color = Color(0xE6FFFFFF)) } }
-            Column(Modifier.padding(16.dp, 14.dp, 16.dp, 2.dp).fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(10.dp)).padding(14.dp, 10.dp)) {
-                listOf("开发者" to "Serven918 · 姜Sir(阿泽汐)", "赞助" to "马克萝卜FPV").forEach { (a, b) -> Row(Modifier.padding(vertical = 3.dp)) { Text(a, Modifier.width(62.dp), color = MaterialTheme.colorScheme.onSurfaceVariant); Text(b, fontWeight = FontWeight.SemiBold) } } }
+            // 开发者、赞助：和 DM 一样单独一块，写得明显
+            val a = if (LocalDark.current) 0.2f else 0.12f; val sh = RoundedCornerShape(16.dp)
+            Column(Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp).fillMaxWidth().background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF6366F1).copy(alpha = a), Color(0xFFEC4899).copy(alpha = a))), sh).border(1.dp, Color(0x406366F1), sh).padding(12.dp, 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(Triple("开发者", "Serven918 · 姜Sir(阿泽汐)", listOf(Color(0xFF6366F1), Color(0xFF8B5CF6))), Triple("赞助", "马克萝卜FPV", listOf(Color(0xFFF59E0B), Color(0xFFEC4899)))).forEach { (l, n, g) -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(l, Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(g), RoundedCornerShape(10.dp)).padding(10.dp, 3.dp), color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    Text(n, Modifier.padding(start = 9.dp), fontSize = 17.sp, fontWeight = FontWeight.Bold) } } }
             UpdateBox(vm)
-            Row(Modifier.fillMaxWidth().clickable { vm.switchAuto(!vm.autoUp) }.padding(16.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("自动更新"); Text("连着 Wi-Fi 时自动下载新版，点一下就安装", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Switch(vm.autoUp, vm::switchAuto) }
+            Row(Modifier.fillMaxWidth().clickable { vm.switchAuto(!vm.autoUp) }.padding(16.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("自动更新"); Text("打开软件时弹窗提示；连着 Wi-Fi 会自动下载，点一下就安装", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Switch(vm.autoUp, vm::switchAuto) }
             if (vm.gateShown) Row(Modifier.padding(16.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("接收测试版更新"); Text("先收到新功能，可能不稳定", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Switch(vm.betaOn, vm::switchBeta) }
             Button({ c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "DM文件管理器：管理手机文件、压缩包，还能在电脑浏览器里管理手机。\n下载：${Update.page(Update.REPO)}"), "分享")) }, Modifier.fillMaxWidth().padding(16.dp, 6.dp, 16.dp, 16.dp).height(48.dp)) { Text("分享给朋友（微信、QQ 等）") }
         }
@@ -80,11 +84,11 @@ fun web(c: Context, u: String, vm: MainVM) = try { c.startActivity(Intent(Intent
     } }
 /** 发现新版时弹出，不管在哪个页面 */
 @Composable fun UpdateDialog(vm: MainVM) { val x = vm.update ?: return; if (!vm.askUp) return; val c = LocalContext.current; val load = vm.up == Up.LOADING
-    AlertDialog(onDismissRequest = { if (!load) vm.later() }, icon = { Circle(IcDown, MaterialTheme.colorScheme.primary, 58.dp) }, title = { Text("新版本 ${x.latest}") }, text = { Column(Modifier.fillMaxWidth()) {
+    AlertDialog(onDismissRequest = {}, icon = { Circle(IcDown, MaterialTheme.colorScheme.primary, 58.dp) }, title = { Text("新版本 ${x.latest}") }, text = { Column(Modifier.fillMaxWidth()) {
         Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) { x.notes.forEach { n -> if (x.notes.size > 1) Text(n.version, Modifier.padding(top = 6.dp), fontWeight = FontWeight.SemiBold, fontSize = 13.sp); n.items.forEach { Text("· $it", fontSize = 14.sp, lineHeight = 22.sp) } } }
         if (load) { LinearProgressIndicator({ vm.upPart }, Modifier.padding(top = 16.dp).fillMaxWidth().height(8.dp), gapSize = 0.dp, drawStopIndicator = {}); Text("正在下载 ${(vm.upPart * 100).toInt()}%", Modifier.padding(top = 6.dp), fontSize = 13.sp) }
         if (vm.up == Up.BROKEN) Text("下载中断了，请再试一次", Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error, fontSize = 13.sp) } },
-        confirmButton = { if (!load) Button({ if (vm.up == Up.READY) { vm.askUp = false; vm.install(c) } else vm.download() }) { Text(if (vm.up == Up.READY) "立即安装" else if (vm.up == Up.BROKEN) "重试" else "下载并安装") } }, dismissButton = { TextButton({ if (load) vm.askUp = false else vm.later() }) { Text(if (load) "放到后台" else "以后再说") } }) }
+        confirmButton = { if (!load) Button({ if (vm.up == Up.READY) { vm.askUp = false; vm.install(c) } else vm.download() }) { Text(if (vm.up == Up.READY) "立即安装" else if (vm.up == Up.BROKEN) "重试" else "下载并安装") } }, dismissButton = { Row { TextButton({ vm.later() }) { Text("以后再说") }; if (load) TextButton({ vm.askUp = false }) { Text("后台下载") } } }) }
 
 /** 输 4 位数字：自带键盘，输满自动确认 */
 @Composable private fun PinBox(v: String, err: String?, set: (String) -> Unit, close: () -> Unit) = androidx.compose.ui.window.Dialog(close) { PinPad(v, err, set, close) }

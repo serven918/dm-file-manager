@@ -72,6 +72,8 @@ object Archives {
             throw IOException("压缩包已损坏或格式不支持", e)
         } catch (e: org.apache.commons.compress.PasswordRequiredException) { throw NeedPassword(false) }
         catch (e: org.tukaani.xz.CorruptedInputException) { if (type(f) == T.SEVEN && !pw.isNullOrEmpty()) throw NeedPassword(true) else throw IOException("压缩包已损坏", e) }
+        // 7z 密码不对时，有时能解出乱码，到最后校验才发现
+        catch (e: IOException) { if (e !is NeedPassword && !pw.isNullOrEmpty() && f.name.endsWith(".7z", true) && e.message?.contains("Checksum") == true) throw NeedPassword(true) else throw e }
     }
     fun list(f: File, pw: String?, p: Progress = Progress()): List<Entry> {
         val out = LinkedHashMap<String, Entry>()

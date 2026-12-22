@@ -45,7 +45,7 @@ class UiTest {
     fun shot(n: String) { until { true }; repeat(12) { Thread.sleep(250); until { true } }; val d = File("build/shots").apply { mkdirs() }
         var v: android.view.View? = null; sc.onActivity { v = it.window.decorView }; val b = Bitmap.createBitmap(v!!.width, v!!.height, Bitmap.Config.ARGB_8888); c.runOnUiThread { v!!.draw(android.graphics.Canvas(b)) }
         File(d, "$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } }
-    fun until(f: () -> Boolean) { val end = System.currentTimeMillis() + 15000; while (true) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); try { c.waitForIdle() } catch (e: Exception) { probe("hang"); throw e }; if (f()) return; if (System.currentTimeMillis() > end) { if (!dumping) { dumping = true; shot("fail-" + Throwable().stackTrace.first { x -> x.methodName in setOf("files", "tools", "viewers", "search", "more", "space", "appDirs", "darkShots", "recent", "quick", "gate") }.methodName) }; fail("等待超时") }; Thread.sleep(30) } }
+    fun until(f: () -> Boolean) { val end = System.currentTimeMillis() + 15000; while (true) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); try { c.waitForIdle() } catch (e: Exception) { probe("hang"); throw e }; if (f()) return; if (System.currentTimeMillis() > end) { if (!dumping) { dumping = true; shot("fail-" + (Throwable().stackTrace.firstOrNull { x -> x.className.endsWith("UiTest") && x.methodName !in setOf("until", "wait", "tap", "gone", "shot", "back", "tool") }?.methodName ?: "x")) }; fail("等待超时") }; Thread.sleep(30) } }
     fun wait(t: String) = until { c.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty() }
     fun gone(t: String) = until { c.onAllNodesWithText(t).fetchSemanticsNodes().isEmpty() }
     fun tap(t: String) { wait(t); c.onAllNodesWithText(t)[0].performClick() }
@@ -62,8 +62,18 @@ class UiTest {
         val low = (0..59).map { "文件夹%02d".format(it) }.last { n -> c.onAllNodesWithText(n).fetchSemanticsNodes().any { it.boundsInRoot.bottom < 2520 } }; c.onNodeWithText(low).performTouchInput { longClick() }; wait("已选 1 项"); repeat(20) { Thread.sleep(30); until { true } }
         assertTrue(c.onNodeWithText(low).fetchSemanticsNode().boundsInRoot.bottom < c.onNodeWithText("移动").fetchSemanticsNode().boundsInRoot.top); c.runOnUiThread { v.back(); v.openDir(r); v.toggleDual() }
         wait("点左边的文件夹"); tap("多"); wait("文件夹00"); assertEquals(r, v.panes[0].tab.dir); assertEquals(File(r, "多"), v.panes[1].tab.dir); c.runOnUiThread { v.toggleDual() }; assertEquals(File(r, "多"), v.panes[0].tab.dir) }
+    /** 删完马上消失：图片分类和下载文件夹 */
+    @Test fun deleteRefresh() { val v = vm(); tap("图片"); wait("昨天"); val f = File(r, "DCIM/IMG_03.png")
+        fun seen(x: String) = c.onAllNodesWithContentDescription(x).fetchSemanticsNodes().size
+        until { seen("IMG_03.png") == 1 }; c.runOnUiThread { v.trash(listOf(f)) }; until { seen("IMG_03.png") == 0 && seen("IMG_01.png") == 1 }; assertFalse(f.exists()); back()
+        tap("下载"); wait("合同.docx"); c.onNodeWithText("合同.docx").performTouchInput { longClick() }; tap("删除"); wait("放进回收站"); c.onAllNodesWithText("删除").let { it[it.fetchSemanticsNodes().size - 1] }.performClick(); gone("合同.docx"); assertFalse(File(r, "Download/合同.docx").exists()) }
+    /** 收完打开文件夹：直接进子文件夹，看得见刚收到的文件 */
+    @Test fun quickOpen() { val q = com.dm.filemanager.web.Quick; val v = vm(); fun g(p: String) = File(r, "Download/DM/$p").apply { parentFile!!.mkdirs(); writeText(p) }
+        repeat(40) { g("视频/旧%02d.mp4".format(it)) }; val a = g("视频/新片.mp4"); val b = g("图片/新图.png")
+        c.runOnUiThread { q.arrived = "电脑" to listOf(a) }; tap("打开文件夹"); wait("新片.mp4"); assertEquals(a.parentFile, v.panes[0].tab.dir); shot("47-reveal")
+        c.runOnUiThread { q.arrived = "电脑" to listOf(a, b) }; wait("视频（1）"); tap("图片（1）"); wait("新图.png"); assertEquals(b.parentFile, v.panes[0].tab.dir); assertNull(q.arrived) }
     @Test fun updateFlow() { val v = vm(); val n = Update.Info("9.9.9", true, "http://127.0.0.1:1/x.apk", listOf(Update.Note("9.9.9", "", listOf("自动更新更方便", "连接按钮更清楚"))))
-        c.runOnUiThread { v.update = n; v.up = Up.READY; v.askUp = true }; wait("立即安装"); shot("40-updialog"); tap("以后再说"); gone("立即安装"); c.onNodeWithContentDescription("关于").performClick(); wait("9.9.9 已下载好"); shot("41-about-ready")
+        c.runOnUiThread { v.update = n; v.up = Up.READY; v.askUp = true }; wait("立即安装"); shot("40-updialog"); tap("以后再说"); gone("立即安装"); c.runOnUiThread { v.up = Up.LOADING; v.upPart = 0.3f; v.askUp = true }; wait("正在下载 30%"); tap("后台下载"); gone("后台下载"); c.runOnUiThread { v.up = Up.READY }; c.onNodeWithContentDescription("关于").performClick(); wait("9.9.9 已下载好"); shot("41-about-ready")
         c.runOnUiThread { v.up = Up.LOADING; v.upPart = 0.46f }; wait("46%"); shot("42-about-load"); c.runOnUiThread { v.up = Up.FOUND }; tap("下载"); wait("下载中断了"); c.runOnUiThread { v.update = null; v.up = Up.LATEST }; wait("已经是最新版"); shot("43-about-latest") }
     @Test fun usageGuide() { sc.onActivity { a -> a.setContentView(androidx.compose.ui.platform.ComposeView(a).apply { setContent { com.dm.filemanager.ui.DMTheme("default") { com.dm.filemanager.ui.UsageGuide {} } } }) }; wait("允许受限制的设置") }
     @Test fun welcome() { c.runOnUiThread { vm().granted = false }; wait("去打开权限"); shot("44-welcome") }
@@ -109,5 +119,5 @@ class UiTest {
     @Test fun search() { c.onNodeWithContentDescription("搜索").performClick(); c.onAllNodes(hasSetTextAction())[0].performTextInput("IMG"); c.onNode(hasText("搜索") and hasClickAction()).performClick(); wait("IMG_01.png"); shot("13-search") }
     @Test @Config(qualifiers = "+night") fun dark() { wait("内部存储"); shot("14-dark") }
     @Test fun more() { c.onNodeWithContentDescription("我的软件").performClick(); wait("DM browser"); shot("16-apps"); back(); c.onNodeWithContentDescription("关于").performClick(); wait("开发者"); shot("17-about")
-        for (t in listOf("版本更新内容" to "界面再次美化", "使用说明" to "基本操作", "隐私政策" to "会联网的情况", "客服中心" to "联系方式")) { c.onNodeWithText(t.first).performScrollTo().performClick(); wait(t.second); if (t.first == "使用说明") shot("18-help"); back() } }
+        for (t in listOf("版本更新内容" to "正在用", "使用说明" to "基本操作", "隐私政策" to "会联网的情况", "客服中心" to "联系方式")) { c.onNodeWithText(t.first).performScrollTo().performClick(); wait(t.second); if (t.first == "使用说明") shot("18-help"); back() } }
 }

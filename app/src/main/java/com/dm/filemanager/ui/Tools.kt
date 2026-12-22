@@ -34,10 +34,13 @@ import java.io.File
 import java.util.Date
 
 /** 离开页面就自动停止的后台扫描 */
-@Composable fun <T> scan(version: Int, vararg keys: Any?, block: (Progress) -> T): State<Result<T>?> {
+@Composable fun <T> scan(version: Int, vararg keys: Any?, prune: ((T) -> T)? = null, block: (Progress) -> T): State<Result<T>?> {
     // 只是刷新时先留着旧结果，看到的位置不会跳；换了内容才重新等
     val st = remember(*keys) { mutableStateOf<Result<T>?>(null) }
-    LaunchedEffect(version, *keys) { val ctx = currentCoroutineContext(); val r = withContext(Dispatchers.IO) { runCatching { block(Progress({ !ctx.isActive })) } }; st.value = r }
+    LaunchedEffect(version, *keys) { val ctx = currentCoroutineContext()
+        // 先把已经不在的文件从旧结果里去掉，马上能看到变化，再慢慢重新扫描
+        val old = st.value?.getOrNull(); if (old != null && prune != null) st.value = Result.success(withContext(Dispatchers.IO) { prune(old) })
+        val r = withContext(Dispatchers.IO) { runCatching { block(Progress({ !ctx.isActive })) } }; st.value = r }
     return st
 }
 @Composable fun Wait(t: String) = Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
@@ -51,6 +54,7 @@ private class Query(val name: String, val kind: Kind?, val content: String)
     val hits = remember { mutableStateListOf<File>() }; val sel = remember { mutableStateListOf<File>() }; var busy by remember { mutableStateOf(false) }
     LaunchedEffect(q, vm.version) {
         val x = q ?: return@LaunchedEffect; busy = true; sel.clear()
+        if (hits.isNotEmpty()) { val old = hits.toList(); val gone = withContext(Dispatchers.IO) { old.filterNot { it.exists() }.toSet() }; if (gone.isNotEmpty()) hits.removeAll { it in gone } }
         val ctx = currentCoroutineContext()
         val l = withContext(Dispatchers.IO) { val out = ArrayList<File>(); runCatching { Search.find(s.dir?.let(::listOf) ?: vm.roots.map { it.second }, x.name, x.kind, x.content, Progress({ !ctx.isActive })) { out += it } }
             FileOps.sorted(out, SortBy.TIME, true) }
@@ -79,7 +83,7 @@ private class Query(val name: String, val kind: Kind?, val content: String)
 }
 
 @Composable fun Duplicates(vm: MainVM) {
-    val r by scan(vm.version) { p -> Search.duplicates(vm.roots.map { it.second }, p) }; var sel by remember { mutableStateOf(emptySet<File>()) }; var ask by remember { mutableStateOf(false) }; val c = LocalContext.current
+    val r by scan(vm.version, prune = { o: List<List<File>> -> o.map { g -> g.filter { it.exists() } }.filter { it.size > 1 } }) { p -> Search.duplicates(vm.roots.map { it.second }, p) }; var sel by remember { mutableStateOf(emptySet<File>()) }; var ask by remember { mutableStateOf(false) }; val c = LocalContext.current
     val groups = r?.getOrNull(); LaunchedEffect(groups) { if (groups != null) sel = sel.intersect(groups.flatten().toSet()) }
     // 每组至少留一份，防止全删
     val whole = groups.orEmpty().any { g -> g.all { it in sel } }; val bytes = remember(sel) { sel.sumOf { it.length() } }
@@ -104,7 +108,7 @@ private class Query(val name: String, val kind: Kind?, val content: String)
 
 @Composable fun Space(vm: MainVM) {
     var root by remember { mutableStateOf(vm.roots[0].second) }; val c = LocalContext.current; var sel by remember { mutableStateOf(emptySet<File>()) }; var ask by remember { mutableStateOf(false) }
-    val r by scan(vm.version, root) { p -> Search.space(root, p) }; val s = r?.getOrNull(); LaunchedEffect(s) { if (s != null) sel = sel.intersect(s.big.toSet()) }
+    val r by scan(vm.version, root, prune = { o: Search.Space -> Search.Space(o.kinds, o.folders.filter { it.first.exists() }, o.big.filter { it.exists() }) }) { p -> Search.space(root, p) }; val s = r?.getOrNull(); LaunchedEffect(s) { if (s != null) sel = sel.intersect(s.big.toSet()) }
     val bytes = remember(sel) { sel.sumOf { it.length() } }; fun t(f: File) { sel = if (f in sel) sel - f else sel + f }
     Page("空间分析", vm, bottom = { if (sel.isNotEmpty()) DeleteBar(sel.size, bytes) { ask = true } }) {
         when { r == null -> Wait("正在统计…"); s == null -> Empty("扫描失败")
@@ -122,6 +126,7 @@ private class Query(val name: String, val kind: Kind?, val content: String)
     if (ask) Erase(vm, sel.toList(), bytes, close = { ask = false }) { sel = emptySet() }
 }
 
+private fun alive(l: List<Search.Junk>) = l.map { j -> Search.Junk(j.label, j.note, j.files.filter { it.exists() }, j.safe, j.sizes, j.emptyOnly, j.keep) }.filter { it.files.isNotEmpty() }
 /** 分组勾选删除：垃圾清理、应用文件夹、应用残留共用 */
 @Composable fun Groups(vm: MainVM, title: String, r: Result<List<Search.Junk>>?, wait: String, empty: String, expand: Boolean = false, top: @Composable () -> Unit = {}) {
     val c = LocalContext.current; val l = r?.getOrNull(); var sel by remember { mutableStateOf(emptySet<File>()) }; var open by remember { mutableStateOf(emptySet<String>()) }; var ask by remember { mutableStateOf(false) }
@@ -147,7 +152,7 @@ private class Query(val name: String, val kind: Kind?, val content: String)
     }
     if (ask) Erase(vm, sel.toList(), bytes, l.orEmpty().filter { it.emptyOnly }.flatMap { it.files }.toSet(), { ask = false })
 }
-@Composable fun JunkPage(vm: MainVM) { val r by scan(vm.version) { p -> Search.junk(vm.roots.map { it.second }, p) }; Groups(vm, "垃圾清理", r, "正在扫描…", "很干净，没有需要清理的") }
+@Composable fun JunkPage(vm: MainVM) { val r by scan(vm.version, prune = ::alive) { p -> Search.junk(vm.roots.map { it.second }, p) }; Groups(vm, "垃圾清理", r, "正在扫描…", "很干净，没有需要清理的") }
 
 /** 应用占用：打开了“使用情况访问”就能看到完整大小，否则只有安装包大小 */
 class AppSize(val app: Long, val data: Long, val cache: Long, val full: Boolean) { val sum get() = app + data }
@@ -181,7 +186,7 @@ private class DirRow(val pkg: String, val name: String, val size: AppSize, val d
                     Text(size(a.size.sum), fontWeight = FontWeight.SemiBold, fontSize = 14.sp); Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant) } } } } } }
 @Composable fun AppDirPage(vm: MainVM, s: Screen.AppDir) { val c = LocalContext.current
     val dirs by scan(vm.version, s.pkg) { p -> AppFiles.folders(vm.roots.map { it.second }, s.pkg, s.name).map { d -> var n = 0L; Search.walk(d, p) { n += it.length() }; d to n } }
-    val l = dirs?.getOrNull(); val r by scan(vm.version, l?.map { it.first.path }) { p -> l?.let { AppFiles.suggest(it.map { x -> x.first }, p) } ?: emptyList() }
+    val l = dirs?.getOrNull(); val r by scan(vm.version, l?.map { it.first.path }, prune = ::alive) { p -> l?.let { AppFiles.suggest(it.map { x -> x.first }, p) } ?: emptyList() }
     val sz = remember(vm.version, s.pkg) { runCatching { appSize(c, c.packageManager.getApplicationInfo(s.pkg, 0), usageOn(c)) }.getOrNull() }
     val shut = Build.VERSION.SDK_INT >= 30 && l.orEmpty().none { "/Android/data/" in it.first.path }
     val see = l.orEmpty().filter { it.second > 0 }; val mute = MaterialTheme.colorScheme.onSurfaceVariant

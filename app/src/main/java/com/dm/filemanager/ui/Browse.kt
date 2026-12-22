@@ -167,15 +167,15 @@ val LocalTop = staticCompositionLocalOf { true }
             t.error != null -> Empty(t.error!!)
             t.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             t.files.isEmpty() -> Box(Modifier.fillMaxSize().clickable { vm.active = i }) { Empty("这个文件夹是空的") }
-            vm.grid -> key(t, dir) { val p = t.spots[dir.path]; val st = remember { LazyGridState(p?.first ?: 0, p?.second ?: 0) }; KeepVisible(st, sel.isNotEmpty(), sel.lastOrNull()?.path)
+            vm.grid -> key(t, dir) { val p = t.spots[dir.path]; val st = remember { LazyGridState(p?.first ?: 0, p?.second ?: 0) }; LaunchedEffect(t.focus, t.files) { val k = t.files.indexOf(t.focus); if (k >= 0) st.scrollToItem((k - 2).coerceAtLeast(0)) }; KeepVisible(st, sel.isNotEmpty(), sel.lastOrNull()?.path)
                 DisposableEffect(Unit) { onDispose { t.spots[dir.path] = st.firstVisibleItemIndex to st.firstVisibleItemScrollOffset } }
                 LazyVerticalGrid(GridCells.Adaptive(if (dense) 78.dp else 104.dp), Modifier.fillMaxSize(), st, contentPadding = PaddingValues(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { items(t.files, key = { it.path }) { f ->
-                    Column(Modifier.clip(RoundedCornerShape(16.dp)).background(if (f in sel || (vm.dual && i == 0 && Roots.inside(right, f))) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer).combinedClickable(onLongClick = { long(f) }) { click(f) }.padding(8.dp, 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.clip(RoundedCornerShape(16.dp)).background(if (f in sel || f == t.focus || (vm.dual && i == 0 && Roots.inside(right, f))) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer).combinedClickable(onLongClick = { long(f) }) { click(f) }.padding(8.dp, 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         FileIcon(f, remember(f) { f.isDirectory }, if (dense) 52.dp else 80.dp); Text(f.name, Modifier.padding(top = 6.dp), maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, lineHeight = 15.sp, textAlign = TextAlign.Center) }
                 } } }
-            else -> key(t, dir) { val p = t.spots[dir.path]; val st = remember { LazyListState(p?.first ?: 0, p?.second ?: 0) }; KeepVisible(st, sel.isNotEmpty(), sel.lastOrNull()?.path); val n = t.files.lastIndex
+            else -> key(t, dir) { val p = t.spots[dir.path]; val st = remember { LazyListState(p?.first ?: 0, p?.second ?: 0) }; LaunchedEffect(t.focus, t.files) { val k = t.files.indexOf(t.focus); if (k >= 0) st.scrollToItem((k - 2).coerceAtLeast(0)) }; KeepVisible(st, sel.isNotEmpty(), sel.lastOrNull()?.path); val n = t.files.lastIndex
                 DisposableEffect(Unit) { onDispose { t.spots[dir.path] = st.firstVisibleItemIndex to st.firstVisibleItemScrollOffset } }
-                LazyColumn(Modifier.fillMaxSize(), st, contentPadding = PaddingValues(if (dense) 6.dp else 12.dp, 4.dp, if (dense) 6.dp else 12.dp, 16.dp)) { itemsIndexed(t.files, key = { _, f -> f.path }) { k, f -> FileRow(f, f in sel, dense, false, { click(f) }, edge = (if (k == 0) 1 else 0) + (if (k == n) 2 else 0), mark = vm.dual && i == 0 && right != dir && Roots.inside(right, f)) { long(f) } } } }
+                LazyColumn(Modifier.fillMaxSize(), st, contentPadding = PaddingValues(if (dense) 6.dp else 12.dp, 4.dp, if (dense) 6.dp else 12.dp, 16.dp)) { itemsIndexed(t.files, key = { _, f -> f.path }) { k, f -> FileRow(f, f in sel, dense, false, { click(f) }, edge = (if (k == 0) 1 else 0) + (if (k == n) 2 else 0), mark = f == t.focus || (vm.dual && i == 0 && right != dir && Roots.inside(right, f))) { long(f) } } } }
         }
     }
 }
