@@ -125,4 +125,8 @@ class CoreTest {
             assertTrue(a, "needPair" in a); assertTrue(b, "\"ok\":true" in b); assertArrayEquals(src.readBytes(), File(recv, "合同 1.pdf").readBytes())
             val back = com.dm.core.QuickTransfer.send("127.0.0.1", port, "手机", phone, listOf(com.dm.core.QuickTransfer.fileSource(f("照片.jpg", "y".repeat(300_000)))), null); assertTrue(back.ok); assertEquals(300_000L, File(pc, "照片.jpg").length())
         } finally { pr.destroy(); q.stop() } }
+    @Test fun fetchUpdate() { val data = ByteArray(700_000) { it.toByte() }
+        val s = object : fi.iki.elonen.NanoHTTPD("127.0.0.1", 0) { override fun serve(x: IHTTPSession) = when (x.uri) { "/ok" -> newFixedLengthResponse(Response.Status.OK, "a/b", data.inputStream(), data.size.toLong()); "/short" -> newFixedLengthResponse(Response.Status.OK, "a/b", data.copyOf(1000).inputStream(), 5000); else -> newFixedLengthResponse(Response.Status.NOT_FOUND, "a/b", "") } }; s.start(5000, true)
+        try { val b = "http://127.0.0.1:${s.listeningPort}"; val t = File(r, "up/a.apk"); var last = 0f; Update.fetch("$b/ok", t) { last = it }; assertArrayEquals(data, t.readBytes()); assertEquals(1f, last, 0.001f)
+            val t2 = File(r, "up/b.apk"); fails { Update.fetch("$b/short", t2) {} }; fails { Update.fetch("$b/no", t2) {} }; fails { Update.fetch("$b/ok", t2, { true }) {} }; assertFalse(t2.exists()); assertEquals(listOf("a.apk"), File(r, "up").list()!!.toList()) } finally { s.stop() } }
 }

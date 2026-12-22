@@ -35,7 +35,7 @@ fun web(c: Context, u: String, vm: MainVM) = try { c.startActivity(Intent(Intent
     }
 
 @Composable fun AboutPage(vm: MainVM) {
-    val c = LocalContext.current; val v = BuildConfig.VERSION_NAME; val up = vm.update; var taps by remember { mutableIntStateOf(0) }; var last by remember { mutableLongStateOf(0L) }; var pin by remember { mutableStateOf<String?>(null) }; var bad by remember { mutableStateOf<String?>(null) }
+    val c = LocalContext.current; val v = BuildConfig.VERSION_NAME; var taps by remember { mutableIntStateOf(0) }; var last by remember { mutableLongStateOf(0L) }; var pin by remember { mutableStateOf<String?>(null) }; var bad by remember { mutableStateOf<String?>(null) }
     pin?.let { p -> PinBox(p, bad, { x -> pin = x; bad = null; if (x.length == 4) { bad = vm.tryGate(x); pin = if (bad == null) null else ""; if (pin == null) vm.message = "已显示“接收测试版更新”" } }) { pin = null } }
     Page("关于 DM文件管理器", vm) { Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp, 4.dp, 16.dp, 40.dp).navigationBarsPadding()) {
         Card {
@@ -43,9 +43,9 @@ fun web(c: Context, u: String, vm: MainVM) = try { c.startActivity(Intent(Intent
                 Column(Modifier.padding(start = 14.dp)) { Text("DM文件管理器 v$v", Modifier.clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { if (!vm.gateShown) { val n = System.currentTimeMillis(); taps = if (n - last < 1500) taps + 1 else 1; last = n; if (taps >= 7) { taps = 0; bad = null; pin = "" } } }, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White); Text("文件管理 + 快传 + 电脑连接", fontSize = 13.sp, color = Color(0xE6FFFFFF)) } }
             Column(Modifier.padding(16.dp, 14.dp, 16.dp, 2.dp).fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(10.dp)).padding(14.dp, 10.dp)) {
                 listOf("开发者" to "Serven918 · 姜Sir(阿泽汐)", "赞助" to "马克萝卜FPV").forEach { (a, b) -> Row(Modifier.padding(vertical = 3.dp)) { Text(a, Modifier.width(62.dp), color = MaterialTheme.colorScheme.onSurfaceVariant); Text(b, fontWeight = FontWeight.SemiBold) } } }
-            Line("检查更新", vm.updateText, btn = (if (up != null) "下载新版" else "检查更新") to { if (up != null) web(c, up.url, vm) else vm.checkUpdate() })
+            UpdateBox(vm)
+            Row(Modifier.fillMaxWidth().clickable { vm.switchAuto(!vm.autoUp) }.padding(16.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("自动更新"); Text("连着 Wi-Fi 时自动下载新版，点一下就安装", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Switch(vm.autoUp, vm::switchAuto) }
             if (vm.gateShown) Row(Modifier.padding(16.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("接收测试版更新"); Text("先收到新功能，可能不稳定", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Switch(vm.betaOn, vm::switchBeta) }
-            up?.notes?.forEach { n -> Text("${n.version}\n" + n.items.joinToString("\n") { "· $it" }, Modifier.padding(16.dp, 0.dp, 16.dp, 10.dp), fontSize = 13.sp, lineHeight = 20.sp) }
             Button({ c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "DM文件管理器：管理手机文件、压缩包，还能在电脑浏览器里管理手机。\n下载：${Update.page(Update.REPO)}"), "分享")) }, Modifier.fillMaxWidth().padding(16.dp, 6.dp, 16.dp, 16.dp).height(48.dp)) { Text("分享给朋友（微信、QQ 等）") }
         }
         Head("风格"); Card { Row(Modifier.padding(10.dp, 12.dp)) { STYLES.forEach { (k, n) -> val on = vm.style == k
@@ -64,6 +64,27 @@ fun web(c: Context, u: String, vm: MainVM) = try { c.startActivity(Intent(Intent
         Head("卸载"); Card { @Suppress("DEPRECATION") Line("卸载 DM文件管理器", "手机里的文件不会被删除。回收站里的文件会留在存储里，建议先清空。", MaterialTheme.colorScheme.error) { c.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${c.packageName}"))) } }
     } }
 }
+
+/** 关于页里的更新状态：一个按钮走完检查、下载、安装 */
+@Composable private fun UpdateBox(vm: MainVM) { val c = LocalContext.current; val x = vm.update; val hot = x != null
+    Column(Modifier.padding(16.dp, 12.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (hot) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f)).padding(16.dp, 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(42.dp).background(androidx.compose.ui.graphics.Brush.linearGradient(LocalGrad.current), CircleShape), Alignment.Center) { if (vm.up == Up.CHECKING) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.5.dp) else Icon(if (hot) IcDown else IcCheck, null, Modifier.size(22.dp), tint = Color.White) }
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(when (vm.up) { Up.CHECKING -> "正在检查…"; Up.LATEST -> "已经是最新版"; Up.FAIL -> "没有查到"; Up.LOADING -> "正在下载 ${x?.latest}"; Up.READY -> "${x?.latest} 已下载好"; Up.FOUND, Up.BROKEN -> "有新版本 ${x?.latest}"; Up.IDLE -> "检查更新" }, fontWeight = FontWeight.SemiBold)
+                Text(when (vm.up) { Up.FAIL -> "请检查网络后再试"; Up.LOADING -> "${(vm.upPart * 100).toInt()}%"; Up.READY -> "点“安装”就更新，文件和设置都保留"; Up.BROKEN -> "下载中断了，再试一次"; else -> "现在是 ${BuildConfig.VERSION_NAME}" }, fontSize = 12.5.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (vm.up != Up.CHECKING && vm.up != Up.LOADING) Button({ when (vm.up) { Up.READY -> vm.install(c); Up.FOUND, Up.BROKEN -> vm.download(); else -> vm.checkUpdate() } }, contentPadding = PaddingValues(18.dp, 0.dp)) { Text(when (vm.up) { Up.READY -> "安装"; Up.FOUND -> "下载"; Up.BROKEN -> "重试"; else -> "检查" }) } }
+        if (vm.up == Up.LOADING) LinearProgressIndicator({ vm.upPart }, Modifier.padding(top = 12.dp).fillMaxWidth().height(8.dp), gapSize = 0.dp, drawStopIndicator = {})
+        x?.notes?.forEach { n -> Text(n.version, Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold, fontSize = 13.sp); n.items.forEach { Text("· $it", fontSize = 13.sp, lineHeight = 20.sp) } }
+        if (vm.up == Up.BROKEN && x != null) TextButton({ web(c, x.url, vm) }, contentPadding = PaddingValues(0.dp)) { Text("改用浏览器下载") }
+    } }
+/** 发现新版时弹出，不管在哪个页面 */
+@Composable fun UpdateDialog(vm: MainVM) { val x = vm.update ?: return; if (!vm.askUp) return; val c = LocalContext.current; val load = vm.up == Up.LOADING
+    AlertDialog(onDismissRequest = { if (!load) vm.later() }, icon = { Circle(IcDown, MaterialTheme.colorScheme.primary, 58.dp) }, title = { Text("新版本 ${x.latest}") }, text = { Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) { x.notes.forEach { n -> if (x.notes.size > 1) Text(n.version, Modifier.padding(top = 6.dp), fontWeight = FontWeight.SemiBold, fontSize = 13.sp); n.items.forEach { Text("· $it", fontSize = 14.sp, lineHeight = 22.sp) } } }
+        if (load) { LinearProgressIndicator({ vm.upPart }, Modifier.padding(top = 16.dp).fillMaxWidth().height(8.dp), gapSize = 0.dp, drawStopIndicator = {}); Text("正在下载 ${(vm.upPart * 100).toInt()}%", Modifier.padding(top = 6.dp), fontSize = 13.sp) }
+        if (vm.up == Up.BROKEN) Text("下载中断了，请再试一次", Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error, fontSize = 13.sp) } },
+        confirmButton = { if (!load) Button({ if (vm.up == Up.READY) { vm.askUp = false; vm.install(c) } else vm.download() }) { Text(if (vm.up == Up.READY) "立即安装" else if (vm.up == Up.BROKEN) "重试" else "下载并安装") } }, dismissButton = { TextButton({ if (load) vm.askUp = false else vm.later() }) { Text(if (load) "放到后台" else "以后再说") } }) }
 
 /** 输 4 位数字：自带键盘，输满自动确认 */
 @Composable private fun PinBox(v: String, err: String?, set: (String) -> Unit, close: () -> Unit) = androidx.compose.ui.window.Dialog(close) { PinPad(v, err, set, close) }
@@ -104,8 +125,12 @@ private val SOFTS = listOf(
 @Composable fun HelpPage(vm: MainVM, page: String) {
     val c = LocalContext.current
     val t = remember(page) { if (page == "更新内容") c.assets.open("CHANGELOG.md").bufferedReader().readText().substringAfter("\n") else c.assets.open("help.md").bufferedReader().readText().substringAfter("# $page\n").substringBefore("\n# ") }
-    Page(page, vm) { LazyColumn(contentPadding = PaddingValues(20.dp, 4.dp, 20.dp, 40.dp)) { items(t.trim().lines()) { l -> when {
-        l.startsWith("## ") -> Text(l.drop(3), Modifier.padding(top = 16.dp, bottom = 4.dp), fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        l.startsWith("- ") -> Row(Modifier.padding(vertical = 3.dp)) { Text("·  "); Text(l.drop(2), lineHeight = 23.sp) }
-        l.isNotBlank() -> Text(l, Modifier.padding(vertical = 4.dp), lineHeight = 24.sp) } } } }
+    // 每个小标题一张卡片
+    val parts = remember(t) { val out = ArrayList<Pair<String, ArrayList<String>>>(); t.trim().lines().filter { it.isNotBlank() }.forEach { l -> if (l.startsWith("## ")) out += l.drop(3) to ArrayList() else { if (out.isEmpty()) out += "" to ArrayList(); out.last().second += l } }; out }
+    Page(page, vm) { LazyColumn(contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(parts) { (h, ls) -> Card { Column(Modifier.padding(18.dp, 15.dp)) {
+        if (h.isNotEmpty()) Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) { val m = Regex("^(\\d+\\.\\d+\\.\\d+)[（(](.*)[）)]").find(h)
+            if (m != null) { Text(m.groupValues[1], Modifier.background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(9.dp)).padding(10.dp, 3.dp), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary); Text(m.groupValues[2], Modifier.padding(start = 10.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); if (m.groupValues[1] == BuildConfig.VERSION_NAME) Text("正在用", Modifier.padding(start = 10.dp), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.primary) }
+            else Text(h, fontSize = 16.5.sp, fontWeight = FontWeight.Bold) }
+        ls.forEach { l -> if (l.startsWith("- ")) Row(Modifier.padding(vertical = 4.dp)) { Box(Modifier.padding(top = 9.dp).size(5.dp).background(MaterialTheme.colorScheme.primary, CircleShape)); Text(l.drop(2), Modifier.padding(start = 11.dp), fontSize = 14.5.sp, lineHeight = 22.sp) } else Text(l, Modifier.padding(vertical = 3.dp), fontSize = 14.5.sp, lineHeight = 23.sp) }
+    } } } } }
 }

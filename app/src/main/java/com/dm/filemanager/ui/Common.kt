@@ -61,6 +61,9 @@ val FolderArt = ImageVector.Builder("f", 48.dp, 48.dp, 24f, 24f).addPath(addPath
     .addPath(addPathNodes("M4.2,8.6h15.6C21,8.6 22,9.6 22,10.8v7c0,1.2 -1,2.2 -2.2,2.2H4.2C3,20 2,19 2,17.8v-7C2,9.6 3,8.6 4.2,8.6z"), fill = SolidColor(Color(0xFFFFC857))).build()
 val IcMove = icon("M20,6h-8l-2,-2H4C2.9,4 2,4.9 2,6v12c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V8c0,-1.1 -0.9,-2 -2,-2zM12,17v-3H8v-3h4V8l4.5,4.5L12,17z")
 val IcLock = icon("M18,8h-1V6c0,-2.76 -2.24,-5 -5,-5S7,3.24 7,6v2H6c-1.1,0 -2,0.9 -2,2v10c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V10c0,-1.1 -0.9,-2 -2,-2zM12,17c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2 2,0.9 2,2 -0.9,2 -2,2zM15.1,8H8.9V6c0,-1.71 1.39,-3.1 3.1,-3.1 1.71,0 3.1,1.39 3.1,3.1v2z")
+val IcLink = icon("M3.9,12c0,-1.71 1.39,-3.1 3.1,-3.1h4V7H7c-2.76,0 -5,2.24 -5,5s2.24,5 5,5h4v-1.9H7c-1.71,0 -3.1,-1.39 -3.1,-3.1zM8,13h8v-2H8v2zM17,7h-4v1.9h4c1.71,0 3.1,1.39 3.1,3.1s-1.39,3.1 -3.1,3.1h-4V17h4c2.76,0 5,-2.24 5,-5s-2.24,-5 -5,-5z")
+val IcPower = icon("M13,3h-2v10h2V3zM17.83,5.17l-1.42,1.42C17.99,7.86 19,9.81 19,12c0,3.87 -3.13,7 -7,7s-7,-3.13 -7,-7c0,-2.19 1.01,-4.14 2.58,-5.42L6.17,5.17C4.23,6.82 3,9.26 3,12c0,4.97 4.03,9 9,9s9,-4.03 9,-9c0,-2.74 -1.23,-5.18 -3.17,-6.83z")
+val IcSend = icon("M2.01,21L23,12 2.01,3 2,10l15,2 -15,2z")
 val IcGrid = icon("M3,3h8v8H3zM13,3h8v8h-8zM3,13h8v8H3zM13,13h8v8h-8z")
 val IcRows = icon("M3,5h18v2H3zM3,11h18v2H3zM3,17h18v2H3z")
 val IcSort = icon("M3,18h6v-2H3v2zM3,6v2h18V6H3zM3,13h12v-2H3v2z")
@@ -177,20 +180,20 @@ val IcCheck = icon("M9,16.2L4.8,12l-1.4,1.4L9,19 21,7l-1.4,-1.4L9,16.2z")
 
 @Composable fun Page(title: String, vm: MainVM, actions: @Composable RowScope.() -> Unit = {}, bottom: @Composable () -> Unit = {}, body: @Composable () -> Unit) =
     Scaffold(topBar = { TopAppBar(title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 21.sp, fontWeight = FontWeight.Bold) },
-        navigationIcon = { IconButton({ vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } }, actions = actions) }, bottomBar = bottom) { p -> Box(Modifier.padding(p).fillMaxSize()) { body() } }
+        navigationIcon = { IconButton({ vm.back() }, Modifier.padding(start = 8.dp, end = 4.dp).size(42.dp).background(MaterialTheme.colorScheme.surfaceContainer, androidx.compose.foundation.shape.CircleShape)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", Modifier.size(22.dp)) } }, actions = actions) }, bottomBar = bottom) { p -> Box(Modifier.padding(p).fillMaxSize()) { body() } }
 
-@Composable fun Empty(t: String) = Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) { Text(t, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-
-@Composable fun Ask(title: String, text: String, ok: String, danger: Boolean = false, onNo: () -> Unit, onYes: () -> Unit) = AlertDialog(onDismissRequest = onNo, title = { Text(title) }, text = { Text(text) },
-    confirmButton = { TextButton({ onNo(); onYes() }) { Text(ok, color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) } }, dismissButton = { TextButton(onNo) { Text("取消") } })
-
+@Composable fun Empty(t: String, i: ImageVector = IcFolder) = Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+    Box(Modifier.size(92.dp).background(MaterialTheme.colorScheme.secondaryContainer, androidx.compose.foundation.shape.CircleShape), Alignment.Center) { Icon(i, null, Modifier.size(42.dp), tint = MaterialTheme.colorScheme.primary) }
+    Text(t, Modifier.padding(top = 18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.5.sp, lineHeight = 22.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+@Composable fun Ask(title: String, text: String, ok: String, danger: Boolean = false, onNo: () -> Unit, onYes: () -> Unit) = AlertDialog(onDismissRequest = onNo, title = { Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold) }, text = { Text(text, fontSize = 14.5.sp, lineHeight = 22.sp) },
+    confirmButton = { Button({ onNo(); onYes() }, colors = if (danger) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = if (LocalDark.current) Color.Black else Color.White) else ButtonDefaults.buttonColors()) { Text(ok) } }, dismissButton = { TextButton(onNo) { Text("取消") } })
 @Composable fun Input(title: String, init: String = "", label: String = "名称", ok: String = "确定", password: Boolean = false, allowEmpty: Boolean = false, check: (String) -> String? = { null }, onNo: () -> Unit, onCancel: () -> Unit = onNo, onYes: (String) -> Unit) {
     var v by remember { mutableStateOf(init) }
     val err = if (v.isEmpty()) null else check(v)
-    AlertDialog(onDismissRequest = onCancel, title = { Text(title) }, text = {
-        OutlinedTextField(v, { v = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(label) }, isError = err != null, supportingText = err?.let { { Text(it) } },
+    AlertDialog(onDismissRequest = onCancel, title = { Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold) }, text = {
+        OutlinedTextField(v, { v = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), singleLine = true, label = { Text(label) }, isError = err != null, supportingText = err?.let { { Text(it) } },
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None, keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else KeyboardType.Text))
-    }, confirmButton = { TextButton({ onNo(); onYes(v) }, enabled = err == null && (allowEmpty || v.isNotBlank())) { Text(ok) } }, dismissButton = { TextButton(onCancel) { Text("取消") } })
+    }, confirmButton = { Button({ onNo(); onYes(v) }, enabled = err == null && (allowEmpty || v.isNotBlank())) { Text(ok) } }, dismissButton = { TextButton(onCancel) { Text("取消") } })
 }
 
 fun uriOf(c: Context, f: File) = FileProvider.getUriForFile(c, "com.dm.filemanager.files", f)

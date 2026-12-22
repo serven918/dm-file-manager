@@ -11,6 +11,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -38,8 +40,9 @@ import java.util.Date
     LaunchedEffect(version, *keys) { val ctx = currentCoroutineContext(); val r = withContext(Dispatchers.IO) { runCatching { block(Progress({ !ctx.isActive })) } }; st.value = r }
     return st
 }
-@Composable fun Wait(t: String) = Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) { CircularProgressIndicator(); Text(t, Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-
+@Composable fun Wait(t: String) = Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+    Box(Modifier.size(92.dp).background(MaterialTheme.colorScheme.secondaryContainer, androidx.compose.foundation.shape.CircleShape), Alignment.Center) { CircularProgressIndicator(Modifier.size(44.dp), strokeWidth = 4.dp) }
+    Text(t, Modifier.padding(top = 18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.5.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
 private class Query(val name: String, val kind: Kind?, val content: String)
 @Composable fun Find(vm: MainVM, s: Screen.Find) {
     val c = LocalContext.current
@@ -58,15 +61,16 @@ private class Query(val name: String, val kind: Kind?, val content: String)
         { if (hits.isNotEmpty()) TextButton({ if (sel.size == hits.size) sel.clear() else { sel.clear(); sel.addAll(hits) } }) { Text("全选") } },
         { if (sel.isNotEmpty()) Actions(vm, sel, null, null) { sel.clear() } }) {
         Column {
-            if (s.kind == null) Column(Modifier.padding(horizontal = 16.dp)) {
-                val ka = KeyboardActions(onSearch = { go() }); val ko = KeyboardOptions(imeAction = ImeAction.Search)
-                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("文件名包含") }, singleLine = true, keyboardOptions = ko, keyboardActions = ka)
-                OutlinedTextField(content, { content = it }, Modifier.fillMaxWidth(), label = { Text("文字内容包含（只搜文本文件）") }, singleLine = true, keyboardOptions = ko, keyboardActions = ka)
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(kind == null, { kind = null }, { Text("全部") }); Kind.entries.filter { it != Kind.OTHER }.forEach { k -> FilterChip(kind == k, { kind = k }, { Text(k.label) }) } }
-                Button({ go() }, Modifier.fillMaxWidth(), enabled = name.isNotBlank() || content.isNotBlank() || kind != null) { Text("搜索") }
-            }
-            when { busy && hits.isEmpty() -> Wait("正在查找…"); q == null -> {}; hits.isEmpty() -> Empty("没有找到")
+            if (s.kind == null) { Panel(Modifier.padding(12.dp, 4.dp, 12.dp, 6.dp)) { Column(Modifier.padding(14.dp)) {
+                val ka = KeyboardActions(onSearch = { go() }); val ko = KeyboardOptions(imeAction = ImeAction.Search); val on = name.isNotBlank() || content.isNotBlank() || kind != null
+                @Composable fun F(v: String, h: String, i: androidx.compose.ui.graphics.vector.ImageVector, set: (String) -> Unit) = TextField(v, set, Modifier.fillMaxWidth(), placeholder = { Text(h, fontSize = 14.5.sp) }, leadingIcon = { Icon(i, null, Modifier.size(22.dp)) }, trailingIcon = if (v.isEmpty()) null else { { IconButton({ set("") }) { Icon(androidx.compose.material.icons.Icons.Default.Close, "清除", Modifier.size(20.dp)) } } }, singleLine = true, shape = RoundedCornerShape(16.dp), keyboardOptions = ko, keyboardActions = ka,
+                    colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f), unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f)))
+                F(name, "文件名", androidx.compose.material.icons.Icons.Default.Search) { name = it }; Spacer(Modifier.height(8.dp)); F(content, "文本文件里的文字", IcDoc) { content = it }
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val sh = androidx.compose.foundation.shape.CircleShape; FilterChip(kind == null, { kind = null }, { Text("全部") }, shape = sh); Kind.entries.filter { it != Kind.OTHER }.forEach { k -> FilterChip(kind == k, { kind = k }, { Text(k.label) }, shape = sh) } }
+                Button({ go() }, Modifier.padding(top = 6.dp).fillMaxWidth().height(46.dp), enabled = on) { Text("搜索", fontSize = 15.sp) }
+            } } }
+            when { busy && hits.isEmpty() -> Wait("正在查找…"); q == null -> Empty("输入文件名或文字，或者选一个类型", androidx.compose.material.icons.Icons.Default.Search); hits.isEmpty() -> Empty("没有找到", androidx.compose.material.icons.Icons.Default.Search)
                 else -> { Text("${hits.size} 项", Modifier.padding(16.dp, 6.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (s.kind == Kind.IMAGE || s.kind == Kind.VIDEO) PhotoWall(hits, sel, { f -> if (sel.isNotEmpty()) { if (!sel.remove(f)) sel += f } else openFile(c, f, vm, hits.toList()) }) { f -> if (!sel.remove(f)) sel += f }
                     else { val ls = rememberLazyListState(); KeepVisible(ls, sel.isNotEmpty(), sel.lastOrNull()?.path); LazyColumn(state = ls, contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 20.dp)) { itemsIndexed(hits, key = { _, f -> f.path }) { k, f -> FileRow(f, f in sel, false, true, edge = (if (k == 0) 1 else 0) + (if (k == hits.lastIndex) 2 else 0), onClick = { if (sel.isNotEmpty()) { if (!sel.remove(f)) sel += f } else if (f.isDirectory) vm.openDir(f) else openFile(c, f, vm, hits.toList()) }) { if (!sel.remove(f)) sel += f } } } } } }
@@ -81,7 +85,7 @@ private class Query(val name: String, val kind: Kind?, val content: String)
     val whole = groups.orEmpty().any { g -> g.all { it in sel } }; val bytes = remember(sel) { sel.sumOf { it.length() } }
     fun t(f: File) { sel = if (f in sel) sel - f else sel + f }
     Page("重复文件", vm, bottom = { if (sel.isNotEmpty()) DeleteBar(sel.size, bytes, if (whole) "每组至少要留一份" else null) { ask = true } }) {
-        when { r == null -> Wait("正在比对文件内容，文件多时要等一会儿"); groups == null -> Empty(r!!.exceptionOrNull()?.message ?: "扫描失败"); groups.isEmpty() -> Empty("没有重复的文件")
+        when { r == null -> Wait("正在比对文件内容，文件多时要等一会儿"); groups == null -> Empty(r!!.exceptionOrNull()?.message ?: "扫描失败"); groups.isEmpty() -> Empty("没有重复的文件", IcCopy)
             else -> LazyColumn(contentPadding = PaddingValues(12.dp, 0.dp, 12.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { Column(Modifier.padding(horizontal = 8.dp)) { Text("内容完全一样的文件。点预览图放大看，点下面选要删的。", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FilledTonalButton({ sel = groups.flatMap { it.drop(1) }.toSet() }, Modifier.padding(top = 6.dp)) { Text("每组只留最早的一份") } } }
@@ -151,12 +155,22 @@ fun usageOn(c: android.content.Context): Boolean = runCatching { val m = c.getSy
 fun appSize(c: android.content.Context, a: ApplicationInfo, on: Boolean): AppSize = (if (on) runCatching { c.getSystemService(android.app.usage.StorageStatsManager::class.java).queryStatsForPackage(a.storageUuid, a.packageName, android.os.Process.myUserHandle()).let { AppSize(it.appBytes, it.dataBytes, it.cacheBytes, true) } }.getOrNull() else null)
     ?: AppSize(apks(a).sumOf { it.length() }, 0, 0, false)
 private fun askUsage(c: android.content.Context) { val i = Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS); try { c.startActivity(Intent(i).setData(Uri.parse("package:${c.packageName}"))) } catch (e: Exception) { runCatching { c.startActivity(i) } } }
+/** 不是从商店装的软件，安卓 13/15 以后会把“使用情况访问”锁住，要先在应用信息里解除；从设置回来授权成功会自动关闭 */
+@Composable fun UsageGuide(close: () -> Unit) { val c = LocalContext.current
+    AlertDialog(onDismissRequest = close, title = { Text("看完整大小要开权限") }, text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        @Composable fun S(n: String, t: String, d: String, b: String?, f: () -> Unit) = Row { Box(Modifier.size(26.dp).background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape), Alignment.Center) { Text(n, color = MaterialTheme.colorScheme.onPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+            Column(Modifier.padding(start = 12.dp)) { Text(t, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface); Text(d, Modifier.padding(top = 2.dp), fontSize = 13.sp, lineHeight = 19.sp); if (b != null) FilledTonalButton(f, Modifier.padding(top = 6.dp)) { Text(b) } } }
+        S("1", "先试着打开开关", "找到“DM文件管理器”，打开开关。能打开就完成了。", "打开权限页面") { askUsage(c) }
+        S("2", "打不开或是灰色", "先在第 1 步点一下那个开关，再到应用信息页，点右上角“⋮”，选“允许受限制的设置”。", "打开应用信息") { c.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}"))) }
+        S("3", "再做一次第 1 步", "这时开关就能打开了。回到这里会自动显示完整大小。", null) {}
+    } }, confirmButton = { TextButton(close) { Text("关闭") } }) }
 private class DirRow(val pkg: String, val name: String, val size: AppSize, val dirs: Int, val icon: androidx.compose.ui.graphics.ImageBitmap?)
 
 @Composable fun AppDirsPage(vm: MainVM) { val c = LocalContext.current; var q by remember { mutableStateOf("") }; val on = remember(vm.version) { usageOn(c) }
     val r by scan(vm.version, on) { p -> val pm = c.packageManager; val roots = vm.roots.map { it.second }; pm.getInstalledApplications(0).filter { (it.flags and ApplicationInfo.FLAG_SYSTEM == 0 || pm.getLaunchIntentForPackage(it.packageName) != null) }.map { a -> p.check()
         val n = a.loadLabel(pm).toString(); DirRow(a.packageName, n, appSize(c, a, on), AppFiles.folders(roots, a.packageName, n).size, runCatching { a.loadIcon(pm).toBitmap(96, 96).asImageBitmap() }.getOrNull()) }.sortedByDescending { it.size.sum } }
-    val l = r?.getOrNull(); Page("应用文件夹", vm, { if (!on) TextButton({ askUsage(c) }) { Text("完整大小") } }) { if (r == null) Wait("正在统计应用大小…") else if (l == null) Empty("读取失败") else { val show = l.filter { it.name.contains(q, true) }
+    val l = r?.getOrNull(); var guide by remember { mutableStateOf(false) }; if (guide && !on) UsageGuide { guide = false }
+    Page("应用文件夹", vm, { if (!on) TextButton({ guide = true }) { Text("完整大小") } }) { if (r == null) Wait("正在统计应用大小…") else if (l == null) Empty("读取失败") else { val show = l.filter { it.name.contains(q, true) }
         LazyColumn(contentPadding = PaddingValues(12.dp, 0.dp, 12.dp, 24.dp)) {
             item { SearchBox(q, "查找应用") { q = it } }
             item { Spacer(Modifier.height(12.dp)) }
@@ -181,8 +195,10 @@ private class DirRow(val pkg: String, val name: String, val size: AppSize, val d
     val r by scan(vm.version) { Trash.list() }; var one by remember { mutableStateOf<Trash.Item?>(null) }; var all by remember { mutableStateOf(false) }
     val l = r?.getOrNull()
     Page("回收站", vm, { if (!l.isNullOrEmpty()) TextButton({ all = true }) { Text("清空", color = MaterialTheme.colorScheme.error) } }) {
-        when { l == null -> Wait("正在读取…"); l.isEmpty() -> Empty("回收站是空的")
-            else -> LazyColumn(contentPadding = PaddingValues(12.dp, 0.dp, 12.dp, 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { items(l, key = { it.id }) { i -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(14.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) { FileIcon(i.file, i.file.isDirectory, 40.dp)
+        when { l == null -> Wait("正在读取…"); l.isEmpty() -> Empty("回收站是空的", androidx.compose.material.icons.Icons.Default.Delete)
+            else -> LazyColumn(contentPadding = PaddingValues(12.dp, 0.dp, 12.dp, 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { Panel { Row(Modifier.padding(16.dp, 14.dp), verticalAlignment = Alignment.CenterVertically) { Circle(androidx.compose.material.icons.Icons.Default.Delete, Color(0xFF6B7684), 44.dp); Column(Modifier.padding(start = 14.dp)) { Text("${l.size} 项在回收站", fontWeight = FontWeight.SemiBold); Text("还占着空间，清空后才会腾出来", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } } } }
+                items(l, key = { it.id }) { i -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(14.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) { FileIcon(i.file, i.file.isDirectory, 40.dp)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(i.origin.name, maxLines = 1, overflow = TextOverflow.Ellipsis); Text("${timeFmt.format(Date(i.time))}  原位置 ${i.origin.parentFile?.name}", fontSize = 12.sp, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 TextButton({ vm.run("正在还原", done = { f: File -> vm.message = "已还原到 ${f.parentFile?.name}" }) { Trash.restore(i) } }) { Text("还原") }
                 TextButton({ one = i }) { Text("删除", color = MaterialTheme.colorScheme.error) } } } } }
@@ -221,20 +237,23 @@ fun backup(a: ApplicationInfo, name: String, root: File, p: Progress): File {
 @Composable fun PcPage(vm: MainVM) {
     val c = LocalContext.current; val u = Pc.url
     val perm = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { Pc.start(c) }
-    Page("电脑连接", vm) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
-        if (u == null) {
-            Text("在电脑上管理手机文件", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text("1. 手机和电脑连同一个 Wi-Fi\n2. 点下面的“开启”\n3. 在电脑浏览器里输入手机上显示的网址和密码\n\n电脑不用装软件。可以查看、上传、下载、重命名和删除文件，删除的文件会先进回收站。", Modifier.padding(top = 14.dp), lineHeight = 26.sp)
-            Pc.error?.let { Text(it, Modifier.padding(top = 14.dp), color = MaterialTheme.colorScheme.error) }
-            Button({ if (Build.VERSION.SDK_INT >= 33) perm.launch(android.Manifest.permission.POST_NOTIFICATIONS) else Pc.start(c) }, Modifier.fillMaxWidth().padding(top = 26.dp).height(50.dp)) { Text("开启") }
-        } else {
-            Text("在电脑浏览器里输入", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SelectionContainer { Text(u, fontSize = 25.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
-            Text("密码", Modifier.padding(top = 26.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(Pc.pin, fontSize = 44.sp, fontWeight = FontWeight.Bold, letterSpacing = 6.sp)
-            Text("可以离开这个页面，连接会继续。每次开启都会换新密码。", Modifier.padding(top = 20.dp), lineHeight = 24.sp)
-            OutlinedButton({ Pc.stop(c) }, Modifier.fillMaxWidth().padding(top = 26.dp).height(50.dp)) { Text("断开", color = MaterialTheme.colorScheme.error) }
-        }
-        Text("传输没有加密，请只在家里或公司等信得过的 Wi-Fi 上使用。", Modifier.padding(top = 20.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    var wait by remember { mutableStateOf(false) }; LaunchedEffect(u, Pc.error) { if (u != null || Pc.error != null) wait = false }; LaunchedEffect(wait) { if (wait) { delay(8000); wait = false } }
+    val on = u != null; val open = { wait = true; if (Build.VERSION.SDK_INT >= 33) perm.launch(android.Manifest.permission.POST_NOTIFICATIONS) else Pc.start(c) }
+    fun copy(t: String, n: String) { c.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(n, t)); vm.message = "已复制$n" }
+    Page("电脑连接", vm) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp, 6.dp, 14.dp, 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Panel { Column(Modifier.fillMaxWidth().padding(20.dp, 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            val ring = if (on) Color(0xFF22A55B) else MaterialTheme.colorScheme.primary
+            // 一个大按钮：点一下开启，再点一下断开
+            Box(Modifier.size(148.dp).background(ring.copy(alpha = 0.13f), androidx.compose.foundation.shape.CircleShape), Alignment.Center) {
+                Box(Modifier.size(116.dp).clip(androidx.compose.foundation.shape.CircleShape).background(androidx.compose.ui.graphics.Brush.linearGradient(if (on) listOf(Color(0xFF35C172), Color(0xFF158A48)) else LocalGrad.current)).clickable(enabled = !wait) { if (on) Pc.stop(c) else open() }, Alignment.Center) {
+                    if (wait) CircularProgressIndicator(Modifier.size(38.dp), color = Color.White, strokeWidth = 3.dp) else Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(IcPower, null, Modifier.size(42.dp), tint = Color.White); Text(if (on) "断开" else "开启", Modifier.padding(top = 2.dp), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp) } } }
+            Text(if (wait) "正在开启…" else if (on) "已开启，等电脑连接" else "还没开启", Modifier.padding(top = 16.dp), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(Pc.error ?: if (on) "可以离开这个页面，连接会继续" else "点一下按钮，就能用电脑管理手机文件", Modifier.padding(top = 4.dp), fontSize = 13.sp, color = if (Pc.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        } }
+        if (u != null) Panel {
+            @Composable fun R(n: String, t: String, z: Int, space: Int) = Row(Modifier.fillMaxWidth().padding(20.dp, 13.dp, 12.dp, 13.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(n, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); SelectionContainer { Text(t, fontSize = z.sp, fontWeight = FontWeight.Bold, letterSpacing = space.sp, color = MaterialTheme.colorScheme.primary) } }; FilledTonalButton({ copy(t, n) }, contentPadding = PaddingValues(16.dp, 0.dp)) { Text("复制") } }
+            R("网址", u, 19, 0); HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant); R("密码", Pc.pin, 32, 5) }
+        Panel { Column(Modifier.padding(20.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { listOf("手机和电脑连同一个 Wi-Fi", "点上面的按钮开启", "在电脑浏览器里输入网址和密码").forEachIndexed { n, t -> Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(24.dp).background(MaterialTheme.colorScheme.secondaryContainer, androidx.compose.foundation.shape.CircleShape), Alignment.Center) { Text("${n + 1}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }; Text(t, Modifier.padding(start = 12.dp), fontSize = 14.5.sp) } }
+            Text("电脑不用装软件。删除的文件会先进回收站，每次开启都会换新密码。传输没有加密，请只在信得过的 Wi-Fi 上使用。", fontSize = 12.5.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
     } }
 }

@@ -20,6 +20,12 @@ object Quick {
     class Ask(val host: String, val port: Int, val name: String) { @Volatile var closed = false; var then: (() -> Unit)? = null }
 
     var devices by mutableStateOf<List<QuickTransfer.Device>>(emptyList()); internal set
+    /** 每台设备的编号，用来认出配对过的 */
+    var ids by mutableStateOf<Map<String, String>>(emptyMap()); internal set
+    /** 正在请求连接的设备 */
+    var linking by mutableStateOf<String?>(null); internal set
+    fun key(d: QuickTransfer.Device) = "${d.host}:${d.port}"
+    fun known(d: QuickTransfer.Device) = ids[key(d)]?.let { id -> pairList.any { it.first == id } } == true
     var prog by mutableStateOf<Prog?>(null); private set
     var paused by mutableStateOf(false); private set
     var received by mutableStateOf<List<File>>(emptyList()); private set
@@ -87,12 +93,13 @@ object Quick {
     /** 在后台线程调用：找一次附近的设备；偶尔漏掉一次的先留着，免得列表跳来跳去 */
     fun scan() { val me = qt; val mine = QuickTransfer.lanIPs(); val l = QuickTransfer.find(1500, QuickTransfer.UDP_PORT).filter { !(it.port == me?.port && it.host in mine) }
         val a = Pc.lanIp()?.let { ip -> me?.port?.takeIf { it > 0 }?.let { "$ip:$it" } }
-        fun k(d: QuickTransfer.Device) = "${d.host}:${d.port}"
-        ui.post { address = a; val now = l.map(::k).toSet(); now.forEach { misses.remove(it) }
+        val k = ::key
+        val old = ids; val found = l.filter { k(it) !in old }.mapNotNull { d -> runCatching { k(d) to QuickTransfer.hello(d.host, d.port)[0] }.getOrNull()?.takeIf { it.second.isNotEmpty() } }
+        ui.post { address = a; if (found.isNotEmpty()) ids = ids + found; val now = l.map(k).toSet(); now.forEach { misses.remove(it) }
             val keep = devices.filter { k(it) !in now && misses.merge(k(it), 1, Int::plus)!! < 3 }; devices = (l + keep).sortedBy { it.name } } }
 
-    fun connect(host: String, port: Int, name: String, then: (() -> Unit)? = null) { bg {
-        val r = runCatching { QuickTransfer.pairRequest(host, port, pairs, myName) }; val p = r.getOrNull()
+    fun connect(host: String, port: Int, name: String, then: (() -> Unit)? = null) { if (linking != null) return; linking = "$host:$port"; bg {
+        val r = runCatching { QuickTransfer.pairRequest(host, port, pairs, myName) }; val p = r.getOrNull(); ui.post { linking = null }
         if (p == null || !p.ok) { ui.post { message = if (p?.blocked == true) "“$name”刚拒绝过，请 ${maxOf(1, (p.wait + 59) / 60)} 分钟后再试" else "连接失败，请确认对方打开了 DM，并在同一个 Wi-Fi" }; return@bg }
         val x = Ask(host, port, name).apply { this.then = then }; ui.post { askError = null; ask = x }
         for (i in 1..180) { Thread.sleep(1000); if (x.closed) return@bg

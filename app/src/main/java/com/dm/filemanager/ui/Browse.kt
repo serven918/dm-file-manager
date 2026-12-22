@@ -19,6 +19,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -40,7 +41,8 @@ val LocalTop = staticCompositionLocalOf { true }
             val focus = androidx.compose.ui.platform.LocalFocusManager.current; LaunchedEffect(vm.stack.size) { focus.clearFocus() }
             // 下面的页面留着不拆，只是不显示：返回时列表位置、搜索结果都和进去之前一样
             vm.stack.toList().forEachIndexed { k, s -> key(k, s) { val top = k == vm.stack.lastIndex
-              CompositionLocalProvider(LocalTop provides top) { Box(Modifier.fillMaxSize().then(if (top) Modifier else Modifier.clearAndSetSemantics { }.layout { m, x -> val p = m.measure(x); layout(p.width, p.height) {} })) {
+              CompositionLocalProvider(LocalTop provides top) { val show = remember { androidx.compose.animation.core.Animatable(if (k == 0) 1f else 0f) }; LaunchedEffect(Unit) { show.animateTo(1f, androidx.compose.animation.core.tween(190)) }
+              Box(Modifier.fillMaxSize().graphicsLayer { alpha = 0.3f + 0.7f * show.value; translationX = (1f - show.value) * 56.dp.toPx() }.then(if (top) Modifier else Modifier.clearAndSetSemantics { }.layout { m, x -> val p = m.measure(x); layout(p.width, p.height) {} })) {
                 when (s) {
                     Screen.Home -> Home(vm); Screen.Browser -> Browser(vm); is Screen.Find -> Find(vm, s); Screen.Duplicates -> Duplicates(vm)
                     Screen.Space -> Space(vm); Screen.Junk -> JunkPage(vm); Screen.Apps -> AppsPage(vm); Screen.Trash -> TrashPage(vm); Screen.Pc -> PcPage(vm); Screen.Quick -> QuickPage(vm); Screen.Recent -> RecentPage(vm); Screen.Marks -> MarksPage(vm); Screen.AppDirs -> AppDirsPage(vm); is Screen.AppDir -> AppDirPage(vm, s); Screen.About -> AboutPage(vm); Screen.MyApps -> MyAppsPage(vm); is Screen.Help -> HelpPage(vm, s.page)
@@ -48,18 +50,19 @@ val LocalTop = staticCompositionLocalOf { true }
                 }
             } } } }
         }
-        if (vm.granted) QuickCards(vm)
+        if (vm.granted) { QuickCards(vm); UpdateDialog(vm) }
         SnackbarHost(bar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 84.dp))
         vm.job?.let { j -> AlertDialog(onDismissRequest = {}, title = { Text(j.title) }, text = { Column { LinearProgressIndicator(Modifier.fillMaxWidth()); Spacer(Modifier.height(12.dp)); Text(j.text.ifEmpty { "请稍等…" }, maxLines = 3, overflow = TextOverflow.Ellipsis) } },
             confirmButton = { TextButton({ j.cancelled = true }) { Text("取消") } }) }
     } }
 }
-@Composable private fun Welcome(ask: () -> Unit) = Column(Modifier.fillMaxSize().systemBarsPadding().padding(28.dp), Arrangement.Center) {
-    Text("DM文件管理器", fontSize = 28.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.height(12.dp))
-    Text("要显示和管理手机里的文件，需要你打开“所有文件访问权限”。\n\n文件只在你的手机上处理，不会上传到网络。", lineHeight = 24.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Spacer(Modifier.height(28.dp)); Button(ask, Modifier.fillMaxWidth().height(50.dp)) { Text("去打开权限") }
+@Composable private fun Welcome(ask: () -> Unit) = Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+    AppIcon(92.dp); Text("DM文件管理器", Modifier.padding(top = 18.dp), fontSize = 27.sp, fontWeight = FontWeight.Bold); Text("免费，没有广告", Modifier.padding(top = 4.dp, bottom = 26.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Panel { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        listOf(Triple(IcFolder, Color(0xFFE8A317), "管理文件" to "整理、搜索、解压、看图看视频"), Triple(IcSwap, Color(0xFF6B5CE0), "快传和电脑连接" to "手机电脑互传，不走流量"), Triple(IcLock, Color(0xFF0F9D85), "文件不会上传" to "只在你的手机上处理")).forEach { (i, col, t) -> Row(verticalAlignment = Alignment.CenterVertically) { Circle(i, col, 44.dp); Column(Modifier.padding(start = 14.dp)) { Text(t.first, fontWeight = FontWeight.SemiBold); Text(t.second, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } } } } }
+    Text("需要打开“所有文件访问权限”，才能显示手机里的文件。", Modifier.padding(top = 24.dp, bottom = 12.dp), fontSize = 13.5.sp, lineHeight = 20.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Button(ask, Modifier.fillMaxWidth().height(52.dp)) { Text("去打开权限", fontSize = 16.sp) }
 }
-
 @Composable private fun Home(vm: MainVM) {
     val c = LocalContext.current; val main = vm.roots[0].second; val grad = Brush.linearGradient(LocalGrad.current)
     // 内容停在系统导航栏上面，不会被挡住，也不会盖住它

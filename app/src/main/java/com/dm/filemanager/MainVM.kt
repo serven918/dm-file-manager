@@ -40,6 +40,9 @@ sealed interface Screen {
     data class Pdf(val file: File) : Screen
 }
 
+/** 更新进行到哪一步 */
+enum class Up { IDLE, CHECKING, LATEST, FOUND, LOADING, READY, FAIL, BROKEN }
+
 class Tab(start: File) {
     var dir by mutableStateOf(start)
     var files by mutableStateOf<List<File>>(emptyList())
@@ -84,7 +87,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         if (!Update.gate(pin)) { if (++gateFails >= 5) { gateFails = 0; gateUntil = now + 60_000 }; return "密码不对" }
         gateFails = 0; gateShown = true; return null
     }
-    fun switchBeta(on: Boolean) { betaOn = on; Update.beta = on; update = null; save { putBoolean("upBeta", on) }; checkUpdate() }
+    fun switchBeta(on: Boolean) { betaOn = on; Update.beta = on; upJob?.cancel(); update = null; up = Up.IDLE; save { putBoolean("upBeta", on) }; checkUpdate() }
     private fun loadRecent() = viewModelScope.launch { recent = withContext(Dispatchers.IO) { runCatching { queryRecent(200) }.getOrDefault(emptyList()) } }
     private fun queryRecent(n: Int): List<File> {
         if (testRoots != null) { val l = ArrayList<File>(); roots.forEach { Search.walk(it.second, Progress(), false) { f -> l += f } }; return l.sortedByDescending { it.lastModified() }.take(n) }
@@ -101,11 +104,34 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         l.forEach { f -> p.say(f.name)
             try { if (f in emptyOnly) { if (f.delete()) n++ } else if (f.exists()) { if (forever) FileOps.purge(f, p) else Trash.put(f); n++ } } catch (e: Cancelled) { throw e } catch (e: Exception) { err = e.message } }
         n to err }
-    var update by mutableStateOf<Update.Info?>(null)
-    var updateText by mutableStateOf("打开软件时会自动检查"); private set
-    fun checkUpdate() { updateText = "正在检查…"
-        viewModelScope.launch { val r = withContext(Dispatchers.IO) { runCatching { Update.check(BuildConfig.VERSION_NAME) } }
-            r.onSuccess { update = it.takeIf { x -> x.newer }; updateText = if (it.newer) "有新版本 ${it.latest}" else "已经是最新版" }.onFailure { updateText = "没有查到，请检查网络后再试" } } }
+    var update by mutableStateOf<Update.Info?>(null); internal set
+    var up by mutableStateOf(Up.IDLE); internal set
+    var upPart by mutableFloatStateOf(0f); internal set
+    /** 弹出更新提示 */
+    var askUp by mutableStateOf(false)
+    var autoUp by mutableStateOf(sp.getBoolean("autoUp", true)); private set
+    private var upFile: File? = null; private var upAt = 0L; private var upJob: kotlinx.coroutines.Job? = null
+    fun switchAuto(on: Boolean) { autoUp = on; save { putBoolean("autoUp", on) }; if (on && up == Up.FOUND && onWifi()) download() }
+    private fun onWifi() = getApplication<Application>().getSystemService(android.net.ConnectivityManager::class.java)?.let { it.activeNetwork != null && !it.isActiveNetworkMetered } == true
+    /** 每次打开时检查；一直开着的话，回到软件时超过 6 小时再查 */
+    fun autoCheck() { if (testRoots == null && System.currentTimeMillis() - upAt > 6 * 3600_000L && up != Up.LOADING) checkUpdate(false) }
+    fun checkUpdate(byHand: Boolean = true) { if (up == Up.CHECKING || up == Up.LOADING) return
+        upAt = System.currentTimeMillis(); up = Up.CHECKING
+        upJob = viewModelScope.launch { val r = withContext(Dispatchers.IO) { runCatching { Update.check(BuildConfig.VERSION_NAME) } }
+            val x = r.getOrNull(); if (x == null) { up = Up.FAIL; return@launch }
+            if (!x.newer) { update = null; up = Up.LATEST; withContext(Dispatchers.IO) { upDir().deleteRecursively() }; return@launch }
+            update = x; up = Up.FOUND; val quiet = !byHand && sp.getString("upLater", "") == x.latest
+            if (autoUp && onWifi()) download(!quiet) else if (!quiet) askUp = true } }
+    private fun upDir() = File(getApplication<Application>().cacheDir, "update")
+    /** 只认同一个软件、版本更新的安装包；签名由系统安装时再核对 */
+    private fun good(f: File) = f.isFile && getApplication<Application>().packageManager.getPackageArchiveInfo(f.path, 0)?.let { it.packageName == BuildConfig.APPLICATION_ID && Update.cmp(it.versionName ?: "", BuildConfig.VERSION_NAME) > 0 } == true
+    fun download(ask: Boolean = true) { val x = update ?: return; if (up == Up.LOADING) return; up = Up.LOADING; upPart = 0f
+        upJob = viewModelScope.launch { val me = coroutineContext; val f = File(upDir(), "DM-files-${x.latest}.apk")
+            val r = withContext(Dispatchers.IO) { runCatching { if (!good(f)) { upDir().deleteRecursively(); Update.fetch(x.url, f, { !me.isActive }) { p -> upPart = p }; if (!good(f)) { f.delete(); throw java.io.IOException("安装包不对") } }; f } }
+            if (r.isSuccess) { upFile = f; up = Up.READY; if (ask) askUp = true } else { r.exceptionOrNull()?.let { Log.add("下载更新", it) }; up = Up.BROKEN } } }
+    fun later() { askUp = false; update?.let { x -> save { putString("upLater", x.latest) } } }
+    fun install(c: Context) { val f = upFile?.takeIf { it.isFile }; if (f == null) { up = Up.FOUND; download(); return }
+        try { c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(com.dm.filemanager.ui.uriOf(c, f), "application/vnd.android.package-archive").addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)) } catch (e: Exception) { Log.add("打开安装", e); message = "打不开安装页面，请到 GitHub 下载" } }
 
     init { JSONArray(sp.getString("marks", "[]")).let { a -> repeat(a.length()) { i -> marks += File(a.getString(i)) } } }
 
