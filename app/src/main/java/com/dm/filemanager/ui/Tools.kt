@@ -156,10 +156,9 @@ private class DirRow(val pkg: String, val name: String, val size: AppSize, val d
 @Composable fun AppDirsPage(vm: MainVM) { val c = LocalContext.current; var q by remember { mutableStateOf("") }; val on = remember(vm.version) { usageOn(c) }
     val r by scan(vm.version, on) { p -> val pm = c.packageManager; val roots = vm.roots.map { it.second }; pm.getInstalledApplications(0).filter { (it.flags and ApplicationInfo.FLAG_SYSTEM == 0 || pm.getLaunchIntentForPackage(it.packageName) != null) }.map { a -> p.check()
         val n = a.loadLabel(pm).toString(); DirRow(a.packageName, n, appSize(c, a, on), AppFiles.folders(roots, a.packageName, n).size, runCatching { a.loadIcon(pm).toBitmap(96, 96).asImageBitmap() }.getOrNull()) }.sortedByDescending { it.size.sum } }
-    val l = r?.getOrNull(); Page("应用文件夹", vm) { if (r == null) Wait("正在统计应用大小…") else if (l == null) Empty("读取失败") else { val show = l.filter { it.name.contains(q, true) }
+    val l = r?.getOrNull(); Page("应用文件夹", vm, { if (!on) TextButton({ askUsage(c) }) { Text("完整大小") } }) { if (r == null) Wait("正在统计应用大小…") else if (l == null) Empty("读取失败") else { val show = l.filter { it.name.contains(q, true) }
         LazyColumn(contentPadding = PaddingValues(12.dp, 0.dp, 12.dp, 24.dp)) {
             item { SearchBox(q, "查找应用") { q = it } }
-            if (!on) item { Panel(Modifier.padding(top = 12.dp)) { Row(Modifier.padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("现在只显示安装包大小", fontWeight = FontWeight.SemiBold); Text("打开“使用情况访问”后，能看到加上数据和缓存的完整大小。", fontSize = 12.5.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }; FilledTonalButton({ askUsage(c) }, Modifier.padding(start = 10.dp)) { Text("去打开") } } } }
             item { Spacer(Modifier.height(12.dp)) }
             itemsIndexed(show, key = { _, a -> a.pkg }) { k, a -> val t = if (k == 0) 20.dp else 0.dp; val b = if (k == show.lastIndex) 20.dp else 0.dp
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(t, t, b, b)).background(MaterialTheme.colorScheme.surfaceContainer).clickable { vm.push(Screen.AppDir(a.pkg, a.name)) }.padding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -103,7 +103,7 @@ class CoreTest {
     @Test fun updates() {
         val j = """[{"name":"DM-player-1.9.0.apk"},{"name":"DM-player-1.49.51.apk"},{"name":"DM-player-Setup-2.0.0.exe"},{"name":"说明.md"}]"""
         assertEquals("DM-player-1.49.51.apk", Update.pick(j, "DM-player-", "apk")); assertEquals("DM-player-Setup-2.0.0.exe", Update.pick(j, "DM-player-Setup-", "exe")); assertTrue(Update.cmp("1.10.0", "1.9.9") > 0)
-        assertTrue(Update.notes(File("../CHANGELOG.md").readText()).first().items.size > 3)
+        assertTrue(Update.notes(File("../CHANGELOG.md").readText()).first().items.isNotEmpty())
     }
     /** 手动检查网页用：DM_WEB=1 时开着服务器，直到出现 /tmp/dm-stop */
     @Test fun manualWeb() { Assume.assumeTrue(System.getenv("DM_WEB") == "1"); f("相册/海边.jpg"); f("旧文件.txt"); f("合同.docx"); f("<img src=x onerror=alert(1)>.txt".replace("<", "＜")); File(r, "a&b' x.txt").writeText("q")

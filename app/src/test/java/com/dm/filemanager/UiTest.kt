@@ -86,7 +86,7 @@ class UiTest {
         tool("应用管理"); wait("提取APK"); shot("19-apps"); back(); tool("电脑连接"); wait("开启"); shot("08-pc-off"); c.runOnUiThread { Pc.pin = "482915"; Pc.url = "http://192.168.1.23:8080" }; shot("09-pc-on"); back()
     }
     @Test fun space() { tool("空间分析"); wait("最大的文件"); c.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasText("最大的文件（勾选后可以删除）")); val n = c.onAllNodes(isToggleable()); n[0].performClick(); wait("已选 1 项"); shot("20-space-sel"); tap("删除"); tap("彻底删除"); until { r.walk().count { it.name == "歌.mp3" } == 0 }; assertEquals(0, Trash.list().size) }
-    @Test fun appDirs() { tool("应用文件夹"); wait("聊天"); shot("21-appdirs"); tap("聊天"); wait("缓存（2）"); tap("其他文件（1）"); shot("22-appdir"); back(); back()
+    @Test fun appDirs() { tool("应用文件夹"); wait("聊天"); assertEquals(0, c.onAllNodesWithText("现在只显示安装包大小").fetchSemanticsNodes().size); shot("21-appdirs"); tap("聊天"); wait("缓存（2）"); tap("其他文件（1）"); shot("22-appdir"); back(); back()
     }
     @Test fun recent() { until { c.onAllNodesWithText("最近文件").fetchSemanticsNodes().isNotEmpty() }; tap("最近文件"); wait("今天"); shot("24-recent"); back(); tap("图片"); wait("昨天"); shot("25-photos"); c.onAllNodes(hasClickAction())[4].performClick(); wait("打开方式"); shot("28-viewer") }
     @Test fun quick() { val q = com.dm.filemanager.web.Quick; c.onNodeWithContentDescription("快传").performClick(); fun d(h: String, k: String, n: String) = com.dm.core.QuickTransfer.Device::class.java.getDeclaredConstructor(String::class.java, Int::class.java, String::class.java, String::class.java).apply { isAccessible = true }.newInstance(h, 5000, k, n)
