@@ -66,7 +66,7 @@ object Search {
         return Space(kinds, top.toList().sortedByDescending { it.second }, big.sortedByDescending { it.first }.map { it.second })
     }
 
-    class Junk(val label: String, val note: String, val files: List<File>, val safe: Boolean, val sizes: Map<File, Long> = emptyMap(), val emptyOnly: Boolean = false) {
+    class Junk(val label: String, val note: String, val files: List<File>, val safe: Boolean, val sizes: Map<File, Long> = emptyMap(), val emptyOnly: Boolean = false, val keep: Boolean = false) {
         fun size(f: File) = sizes[f] ?: if (f.isDirectory) 0L else f.length()
         val bytes = files.sumOf { size(it) }
     }

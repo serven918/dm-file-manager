@@ -110,11 +110,8 @@ class CoreTest {
         val s = WebServer("127.0.0.1", 8099, "123456", File("src/main/assets/pc.html").readText()); s.start(5000, true); File("/tmp/dm-root").writeText(r.path); while (!File("/tmp/dm-stop").exists()) Thread.sleep(200); s.stop() }
     @Test fun gate() { File("../keystore.properties").takeIf { it.exists() }?.readLines()?.firstOrNull { it.startsWith("gate=") }?.let { assertTrue(Update.gate(it.substring(5))) }; assertFalse(Update.gate("0000")); assertFalse(File("../CHANGELOG.md").readText().contains("测试版")) }
     @Test fun appFiles() {
-        f("Android/media/com.gone.app/x.jpg"); f("Android/media/com.here.app/cache/a.bin"); f("Android/media/com.here.app/logs/b.txt"); f("Android/media/com.here.app/pic/c.jpg"); f("com.gone.tool/data"); f("DCIM/a.jpg"); f("My.Folder/a"); f("BaiduNetdisk/片.mp4"); f("autonavi/m")
-        val inst = setOf("com.here.app", "me", "a.b", "c.d", "e.f"); val r1 = AppFiles.residue(listOf(r), inst, "me", p)
-        assertEquals(setOf("com.gone.tool", "autonavi"), r1[0].files.map { it.name }.toSet()); assertEquals(setOf("com.gone.app", "BaiduNetdisk"), r1[1].files.map { it.name }.toSet()); assertFalse(r1[1].safe)
-        fails { AppFiles.residue(listOf(r), emptySet(), "me", p) }
-        val d = AppFiles.folders(listOf(r), "com.here.app", "这里"); assertEquals(1, d.size); val s = AppFiles.suggest(d, p); assertEquals(listOf("a.bin", "b.txt"), s.flatMap { it.files }.map { it.name })
+        f("Android/media/com.gone.app/x.jpg"); f("Android/media/com.here.app/cache/a.bin"); f("Android/media/com.here.app/logs/b.txt"); f("Android/media/com.here.app/pic/c.jpg"); f("Android/media/com.here.app/.hide/k.dat"); f("com.gone.tool/data"); f("DCIM/a.jpg"); f("My.Folder/a"); f("BaiduNetdisk/片.mp4"); f("autonavi/m")
+        val d = AppFiles.folders(listOf(r), "com.here.app", "这里"); assertEquals(1, d.size); val s = AppFiles.suggest(d, p); assertEquals(listOf("a.bin", "b.txt"), s.filter { it.safe }.flatMap { it.files }.map { it.name }); assertEquals(setOf("c.jpg", "k.dat"), s.single { it.keep }.files.map { it.name }.toSet())
     }
     private class Mem(val me: String) : com.dm.core.QuickTransfer.Pairs { val m = HashMap<String, String>(); override fun id() = me; override fun key(p: String) = m[p]; override fun add(p: String, n: String?, k: String) { m[p] = k }; override fun remove(p: String) { m.remove(p) } }
     /** 和电脑 DM 的真实代码互传（需要 node） */

@@ -39,6 +39,8 @@ import java.io.File
 
 @Composable fun Images(vm: MainVM, s: Screen.Images) {
     val st = rememberPagerState(s.index) { s.files.size }; var zoomed by remember { mutableStateOf(false) }; val c = LocalContext.current; val f = s.files[st.currentPage]
+    val dark = LocalDark.current; val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(Unit) { val k = (view.context as? android.app.Activity)?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }; fun set(l: Boolean) { k?.isAppearanceLightStatusBars = l; k?.isAppearanceLightNavigationBars = l }; set(false); onDispose { set(!dark) } }
     var bars by remember { mutableStateOf(true) }; var dlg by remember { mutableStateOf("") }; val scope = rememberCoroutineScope(); val strip = rememberLazyListState()
     LaunchedEffect(st.currentPage) { strip.animateScrollToItem((st.currentPage - 2).coerceAtLeast(0)) }
     if (dlg == "del") Ask("删除这张图片？", "会放进回收站，可以随时还原。", "删除", true, { dlg = "" }) { vm.trash(listOf(f)) { val rest = s.files - f; vm.stack.removeAt(vm.stack.lastIndex); if (rest.isNotEmpty()) vm.push(Screen.Images(rest, st.currentPage.coerceAtMost(rest.lastIndex))) } }
@@ -87,11 +89,11 @@ import java.io.File
 
 @Composable fun TextPage(vm: MainVM, f: File) {
     val limit = 1024 * 1024; var fs by androidx.compose.runtime.saveable.rememberSaveable { mutableFloatStateOf(16f) }
-    val r by scan(f) { f.inputStream().use { i -> val b = ByteArray(minOf(f.length(), limit.toLong()).toInt()); java.io.DataInputStream(i).readFully(b); Search.decode(b) } }
+    val r by scan(0, f) { f.inputStream().use { i -> val b = ByteArray(minOf(f.length(), limit.toLong()).toInt()); java.io.DataInputStream(i).readFully(b); Search.decode(b) } }
     val big = remember { f.length() > limit }; var v by remember { mutableStateOf<String?>(null) }; var saved by remember { mutableStateOf("") }; var leave by remember { mutableStateOf(false) }
     val t = r?.getOrNull(); LaunchedEffect(t) { if (t != null && v == null) { v = t.first; saved = t.first } }
     val dirty = v != null && v != saved
-    BackHandler(dirty) { leave = true }
+    BackHandler(dirty && LocalTop.current) { leave = true }
     fun save(then: () -> Unit = {}) { val x = v!!; vm.run("正在保存", done = { _: Unit -> saved = x; vm.message = "已保存"; then() }) {
         // 先写到旁边的临时文件，成功后再换上，避免写到一半损坏原文件
         val tmp = FileOps.unique(f.parentFile!!, ".dm-save-${System.nanoTime()}")
@@ -116,7 +118,7 @@ private class Pdf(f: File) : java.io.Closeable {
     @Synchronized override fun close() { if (!closed) { closed = true; r.close(); fd.close() } }
 }
 @Composable fun PdfPage(vm: MainVM, f: File) {
-    val r by scan(f) { Pdf(f) }; val c = LocalContext.current; val doc = r?.getOrNull(); DisposableEffect(doc) { onDispose { doc?.close() } }
+    val r by scan(0, f) { Pdf(f) }; val c = LocalContext.current; val doc = r?.getOrNull(); DisposableEffect(doc) { onDispose { doc?.close() } }
     val st = rememberLazyListState(); var k by remember { mutableFloatStateOf(1f) }; val h = rememberScrollState()
     Page(f.name, vm, { if (doc != null) { Text("${st.firstVisibleItemIndex + 1}/${doc.count}", fontSize = 14.sp); TextButton({ k = if (k >= 3f) 1f else k + 1f }) { Text("${k.toInt()}倍") } } }) {
         when { r == null -> Wait("正在打开…")
@@ -130,10 +132,10 @@ private class Pdf(f: File) : java.io.Closeable {
 
 @Composable fun ZipPage(vm: MainVM, f: File) {
     val c = LocalContext.current; var pw by remember { mutableStateOf<String?>(null) }; var dir by remember { mutableStateOf("") }; val sel = remember { mutableStateListOf<String>() }
-    val r by scan(f, pw) { Archives.list(f, pw, it) }; var after by remember { mutableStateOf<((String?) -> Unit)?>(null) }; var wrong by remember { mutableStateOf(false) }
+    val r by scan(0, f, pw) { Archives.list(f, pw, it) }; var after by remember { mutableStateOf<((String?) -> Unit)?>(null) }; var wrong by remember { mutableStateOf(false) }
     val need = r?.exceptionOrNull() as? NeedPassword
     fun <T> job(title: String, done: (T) -> Unit, block: (Progress, String?) -> T) { fun go(p: String?) { vm.run(title, { e -> if (e is NeedPassword) { wrong = e.wrong; after = { go(it) }; true } else false }, done) { block(it, p) } }; go(pw) }
-    BackHandler(dir.isNotEmpty() || sel.isNotEmpty()) { if (sel.isNotEmpty()) sel.clear() else dir = dir.substringBeforeLast('/', "") }
+    BackHandler((dir.isNotEmpty() || sel.isNotEmpty()) && LocalTop.current) { if (sel.isNotEmpty()) sel.clear() else dir = dir.substringBeforeLast('/', "") }
     Page(if (sel.isEmpty()) f.name else "已选 ${sel.size} 项", vm, bottom = { if (r?.isSuccess == true) Surface(color = MaterialTheme.colorScheme.surfaceContainer) { Button({
         val only = sel.toSet().ifEmpty { null }
         job("正在解压", { d: File -> sel.clear(); vm.message = "已解压到 ${d.name}" }) { p, k -> if (only == null) Archives.extractToFolder(f, f.parentFile!!, k, p)
@@ -143,8 +145,8 @@ private class Pdf(f: File) : java.io.Closeable {
         when { r == null -> Wait("正在读取…"); need != null -> Empty("这个压缩包需要密码"); l == null -> Empty(r?.exceptionOrNull()?.message ?: "打不开")
             else -> { val here = remember(l, dir) { l.filter { it.path.substringBeforeLast('/', "") == dir }.sortedWith(compareByDescending<Archives.Entry> { it.dir }.thenBy { it.path }) }
                 Column { Text("压缩包里的内容" + if (dir.isEmpty()) "" else " / $dir", Modifier.padding(16.dp, 4.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (here.isEmpty()) Empty("空的") else LazyColumn { items(here, key = { it.path }) { e -> val n = e.path.substringAfterLast('/'); val pick = { if (!sel.remove(e.path)) sel += e.path }
-                        Row(Modifier.fillMaxWidth().background(if (e.path in sel) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent).combinedClickable(onLongClick = { pick() }) {
+                    if (here.isEmpty()) Empty("空的") else LazyColumn(contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { items(here, key = { it.path }) { e -> val n = e.path.substringAfterLast('/'); val pick = { if (!sel.remove(e.path)) sel += e.path }
+                        Row(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp)).background(if (e.path in sel) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer).combinedClickable(onLongClick = { pick() }) {
                             if (sel.isNotEmpty()) pick() else if (e.dir) dir = e.path
                             else job("正在打开", { x: File -> openFile(c, x, vm) }) { p, k -> val d = File(c.cacheDir, "zip"); if (d.exists()) FileOps.purge(d); d.mkdirs(); Archives.extract(f, d, k, setOf(e.path), p); File(d, e.path) }
                         }.padding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) { val fake = File(n)

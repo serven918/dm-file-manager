@@ -25,8 +25,8 @@ import java.io.File
 private const val QQ = "153666612"
 fun web(c: Context, u: String, vm: MainVM) = try { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) } catch (e: Exception) { vm.message = "没有找到浏览器" }
 
-@Composable private fun AppIcon(s: Dp) = Box(Modifier.size(s).clip(RoundedCornerShape(s * 0.24f)).background(Color(0xFF0E5A47)), Alignment.Center) { Image(painterResource(R.drawable.ic_fg), null, Modifier.requiredSize(s * 1.5f)) }
-@Composable private fun Card(c: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainer), content = c)
+@Composable fun AppIcon(s: Dp) = Box(Modifier.size(s).clip(RoundedCornerShape(s * 0.24f)).background(Color(0xFF0E5A47)), Alignment.Center) { Image(painterResource(R.drawable.ic_fg), null, Modifier.requiredSize(s * 1.5f)) }
+@Composable private fun Card(c: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surfaceContainer), content = c)
 @Composable private fun Line(t: String, sub: String? = null, color: Color = Color.Unspecified, btn: Pair<String, () -> Unit>? = null, f: (() -> Unit)? = null) =
     Row((if (f != null) Modifier.clickable(onClick = f) else Modifier).fillMaxWidth().heightIn(min = 54.dp).padding(16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Text(t, color = color); if (sub != null) Text(sub, fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -36,18 +36,23 @@ fun web(c: Context, u: String, vm: MainVM) = try { c.startActivity(Intent(Intent
 
 @Composable fun AboutPage(vm: MainVM) {
     val c = LocalContext.current; val v = BuildConfig.VERSION_NAME; val up = vm.update; var taps by remember { mutableIntStateOf(0) }; var last by remember { mutableLongStateOf(0L) }; var pin by remember { mutableStateOf<String?>(null) }; var bad by remember { mutableStateOf<String?>(null) }
-    pin?.let { p -> PinBox(p, bad, { x -> pin = x; bad = null; if (x.length == 4) { bad = vm.tryGate(x); pin = if (bad == null) null else "" } }) { pin = null } }
+    pin?.let { p -> PinBox(p, bad, { x -> pin = x; bad = null; if (x.length == 4) { bad = vm.tryGate(x); pin = if (bad == null) null else ""; if (pin == null) vm.message = "已显示“接收测试版更新”" } }) { pin = null } }
     Page("关于 DM文件管理器", vm) { Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp, 4.dp, 16.dp, 40.dp).navigationBarsPadding()) {
         Card {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { AppIcon(60.dp)
-                Column(Modifier.padding(start = 14.dp)) { Text("DM文件管理器 v$v", Modifier.clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { if (!vm.gateShown) { val n = System.currentTimeMillis(); taps = if (n - last < 1500) taps + 1 else 1; last = n; if (taps >= 7) { taps = 0; bad = null; pin = "" } } }, fontSize = 18.sp, fontWeight = FontWeight.Bold); Text("文件管理 + 压缩包 + 电脑连接", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
-            Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(10.dp)).padding(14.dp, 10.dp)) {
+            Row(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.linearGradient(LocalGrad.current)).padding(18.dp, 20.dp), verticalAlignment = Alignment.CenterVertically) { AppIcon(60.dp)
+                Column(Modifier.padding(start = 14.dp)) { Text("DM文件管理器 v$v", Modifier.clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { if (!vm.gateShown) { val n = System.currentTimeMillis(); taps = if (n - last < 1500) taps + 1 else 1; last = n; if (taps >= 7) { taps = 0; bad = null; pin = "" } } }, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White); Text("文件管理 + 快传 + 电脑连接", fontSize = 13.sp, color = Color(0xE6FFFFFF)) } }
+            Column(Modifier.padding(16.dp, 14.dp, 16.dp, 2.dp).fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(10.dp)).padding(14.dp, 10.dp)) {
                 listOf("开发者" to "Serven918 · 姜Sir(阿泽汐)", "赞助" to "马克萝卜FPV").forEach { (a, b) -> Row(Modifier.padding(vertical = 3.dp)) { Text(a, Modifier.width(62.dp), color = MaterialTheme.colorScheme.onSurfaceVariant); Text(b, fontWeight = FontWeight.SemiBold) } } }
             Line("检查更新", vm.updateText, btn = (if (up != null) "下载新版" else "检查更新") to { if (up != null) web(c, up.url, vm) else vm.checkUpdate() })
             if (vm.gateShown) Row(Modifier.padding(16.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("接收测试版更新"); Text("先收到新功能，可能不稳定", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Switch(vm.betaOn, vm::switchBeta) }
             up?.notes?.forEach { n -> Text("${n.version}\n" + n.items.joinToString("\n") { "· $it" }, Modifier.padding(16.dp, 0.dp, 16.dp, 10.dp), fontSize = 13.sp, lineHeight = 20.sp) }
             Button({ c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "DM文件管理器：管理手机文件、压缩包，还能在电脑浏览器里管理手机。\n下载：${Update.page(Update.REPO)}"), "分享")) }, Modifier.fillMaxWidth().padding(16.dp, 6.dp, 16.dp, 16.dp).height(48.dp)) { Text("分享给朋友（微信、QQ 等）") }
         }
+        Head("风格"); Card { Row(Modifier.padding(10.dp, 12.dp)) { STYLES.forEach { (k, n) -> val on = vm.style == k
+            val g = when (k) { "default" -> listOf(Color.White, Color(0xFFE3E8F0)); "dark" -> listOf(Color(0xFF3A3F47), Color(0xFF0F1114)); "green" -> listOf(Color(0xFF4ADE80), Color(0xFF16A34A)); else -> listOf(Color.White, Color.White, Color(0xFF14161A), Color(0xFF14161A)) }
+            Column(Modifier.weight(1f).padding(3.dp).clip(RoundedCornerShape(16.dp)).then(if (on) Modifier.background(MaterialTheme.colorScheme.secondaryContainer).border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp)) else Modifier).clickable { vm.pickStyle(k) }.padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(38.dp).clip(CircleShape).background(if (k == "auto") androidx.compose.ui.graphics.Brush.linearGradient(0f to g[0], 0.5f to g[1], 0.5f to g[2], 1f to g[3]) else androidx.compose.ui.graphics.Brush.linearGradient(g)).border(1.dp, Color(0x40808080), CircleShape), Alignment.Center) { if (on) Icon(IcCheck, "正在用", Modifier.size(22.dp).background(MaterialTheme.colorScheme.primary, CircleShape).padding(3.dp), tint = MaterialTheme.colorScheme.onPrimary) }
+                Text(n, Modifier.padding(top = 8.dp), fontSize = 13.sp, maxLines = 1, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) } } } }
         Head("帮助与反馈"); Card {
             Line("版本更新内容", "每个版本改了什么") { vm.push(Screen.Help("更新内容")) }
             Line("使用说明", "每个功能怎么用") { vm.push(Screen.Help("使用说明")) }
@@ -60,9 +65,16 @@ fun web(c: Context, u: String, vm: MainVM) = try { c.startActivity(Intent(Intent
     } }
 }
 
-@Composable private fun PinBox(v: String, err: String?, set: (String) -> Unit, close: () -> Unit) = AlertDialog(onDismissRequest = close, title = { Text("输入 4 位数字") }, text = {
-    OutlinedTextField(v, { set(it.filter { c -> c in '0'..'9' }.take(4)) }, singleLine = true, isError = err != null, supportingText = err?.let { { Text(it) } }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword), textStyle = androidx.compose.ui.text.TextStyle(fontSize = 26.sp, letterSpacing = 10.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)) }, confirmButton = {}, dismissButton = { TextButton(close) { Text("取消") } })
+/** 输 4 位数字：自带键盘，输满自动确认 */
+@Composable private fun PinBox(v: String, err: String?, set: (String) -> Unit, close: () -> Unit) = androidx.compose.ui.window.Dialog(close) { PinPad(v, err, set, close) }
+@Composable fun PinPad(v: String, err: String?, set: (String) -> Unit, close: () -> Unit) = Column(Modifier.width(312.dp).clip(RoundedCornerShape(30.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(22.dp, 26.dp, 22.dp, 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Box(Modifier.size(62.dp).background(androidx.compose.ui.graphics.Brush.linearGradient(LocalGrad.current), RoundedCornerShape(20.dp)), Alignment.Center) { Icon(IcLock, null, Modifier.size(30.dp), tint = Color.White) }
+    Text("请输入密码", Modifier.padding(top = 14.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    Text(err ?: "4 位数字，输满自动确认", Modifier.padding(top = 4.dp), fontSize = 13.sp, color = if (err != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(Modifier.padding(vertical = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { repeat(4) { k -> val on = k < v.length; Box(Modifier.size(46.dp, 52.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(14.dp)).then(if (err != null || k == v.length) Modifier.border(2.dp, if (err != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp)) else Modifier), Alignment.Center) { if (on) Box(Modifier.size(13.dp).background(MaterialTheme.colorScheme.onSurface, CircleShape)) } } }
+    listOf("123", "456", "789", "x0<").forEach { r -> Row { r.forEach { k -> Box(Modifier.weight(1f).height(54.dp).padding(4.dp).clip(RoundedCornerShape(16.dp)).then(if (k.isDigit()) Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)) else Modifier).clickable { when (k) { 'x' -> close(); '<' -> set(v.dropLast(1)); else -> if (v.length < 4) set(v + k) } }, Alignment.Center) {
+        Text(when (k) { 'x' -> "取消"; '<' -> "删除"; else -> k.toString() }, fontSize = if (k.isDigit()) 22.sp else 15.sp, fontWeight = if (k.isDigit()) FontWeight.Medium else FontWeight.Normal, color = if (k.isDigit()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant) } } } }
+}
 
 private class Soft(val icon: Int, val name: String, val on: String, val about: String, val prefix: String, val ext: String)
 private val SOFTS = listOf(
@@ -81,7 +93,7 @@ private val SOFTS = listOf(
             vm.run("正在查找 ${s.name} 最新版", done = { u: String -> web(c, u, vm) }) { runCatching { Update.latest(Update.DM_REPO, s.prefix, s.ext) }.getOrNull() ?: Update.page(Update.DM_REPO) } } }
     } }
 }
-@Composable private fun AppCard(icon: @Composable () -> Unit, n: String, tag: String, d: String, me: Boolean, f: (() -> Unit)?) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+@Composable private fun AppCard(icon: @Composable () -> Unit, n: String, tag: String, d: String, me: Boolean, f: (() -> Unit)?) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
     .background(if (me) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer).then(if (f != null) Modifier.clickable(onClick = f) else Modifier).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
     icon(); Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Text(n, fontWeight = FontWeight.SemiBold); Text(tag, Modifier.padding(start = 8.dp).background(if (me) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, CircleShape).padding(8.dp, 1.dp), fontSize = 11.sp, color = if (me) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant) }

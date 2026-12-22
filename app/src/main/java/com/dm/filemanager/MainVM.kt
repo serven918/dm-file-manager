@@ -33,7 +33,6 @@ sealed interface Screen {
     data object Marks : Screen
     data object AppDirs : Screen
     data class AppDir(val pkg: String, val name: String) : Screen
-    data object Residue : Screen
     data class Zip(val file: File) : Screen
     data class Images(val files: List<File>, val index: Int) : Screen
     data class Media(val file: File) : Screen
@@ -47,6 +46,10 @@ class Tab(start: File) {
     var error by mutableStateOf<String?>(null)
     var loading by mutableStateOf(true)
     val selected = mutableStateListOf<File>()
+    /** 从应用文件夹进来时显示隐藏文件 */
+    var all by mutableStateOf(false)
+    /** 每个文件夹看到哪里、里面有什么：返回时回到进去之前的样子 */
+    val spots = HashMap<String, Pair<Int, Int>>(); val seen = HashMap<String, List<File>>()
 }
 class Pane { val tabs = mutableStateListOf<Tab>(); var index by mutableIntStateOf(0); val tab get() = tabs[index.coerceIn(tabs.indices)] }
 class Job2(val title: String) { var text by mutableStateOf(""); @Volatile var cancelled = false }
@@ -72,13 +75,14 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     /** 文件有变化时加一，各页面据此重新读取 */
     var version by mutableIntStateOf(0)
     var recent by mutableStateOf<List<File>>(emptyList()); private set
-    var gateShown by mutableStateOf(sp.getBoolean("upShown", false)); private set
+    /** 只在这次打开期间显示，关掉软件再开就重新隐藏 */
+    var gateShown by mutableStateOf(false); private set
     var betaOn by mutableStateOf(sp.getBoolean("upBeta", false).also { Update.beta = it }); private set
     private var gateFails = 0; private var gateUntil = 0L
     fun tryGate(pin: String): String? {
         val now = System.currentTimeMillis(); if (now < gateUntil) return "输错次数太多，请 ${(gateUntil - now) / 1000 + 1} 秒后再试"
         if (!Update.gate(pin)) { if (++gateFails >= 5) { gateFails = 0; gateUntil = now + 60_000 }; return "密码不对" }
-        gateFails = 0; gateShown = true; save { putBoolean("upShown", true) }; return null
+        gateFails = 0; gateShown = true; return null
     }
     fun switchBeta(on: Boolean) { betaOn = on; Update.beta = on; update = null; save { putBoolean("upBeta", on) }; checkUpdate() }
     private fun loadRecent() = viewModelScope.launch { recent = withContext(Dispatchers.IO) { runCatching { queryRecent(200) }.getOrDefault(emptyList()) } }
@@ -127,16 +131,20 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     fun load(t: Tab) {
         val d = t.dir
         viewModelScope.launch {
-            val r = withContext(Dispatchers.IO) { runCatching { FileOps.list(d, sort, desc, hidden) } }
+            val r = withContext(Dispatchers.IO) { runCatching { FileOps.list(d, sort, desc, hidden || t.all) } }
             if (t.dir != d) return@launch
-            t.files = r.getOrDefault(emptyList()); t.error = r.exceptionOrNull()?.message; t.loading = false
+            t.files = r.getOrDefault(emptyList()); t.error = r.exceptionOrNull()?.message; t.loading = false; if (r.isSuccess) { t.seen[d.path] = t.files } else { t.seen.remove(d.path) }
             val s = t.files.toSet(); t.selected.removeAll { it !in s }
         }
     }
-    fun go(t: Tab, d: File) { t.selected.clear(); t.files = emptyList(); t.loading = true; t.dir = d; load(t) }
-    fun openDir(d: File) {
-        active = 0; val p = panes[0]
-        go(p.tab, d); if (stack.last() != Screen.Browser) { stack.remove(Screen.Browser); stack += Screen.Browser }
+    fun go(t: Tab, d: File) { if (t.dir == d) return; t.selected.clear(); t.error = null
+        if (!Roots.inside(t.dir, d)) t.spots.keys.removeAll { it == d.path || it.startsWith(d.path + "/") } // 新进去的从头看，返回上层的回到原处
+        val old = t.seen[d.path]; t.files = old ?: emptyList(); t.loading = old == null; t.dir = d; load(t) }
+    fun openDir(d: File, all: Boolean = false) {
+        active = 0; val p = panes[0]; p.tab.all = all; panes[1].tab.all = all
+        if (p.tab.dir == d) load(p.tab) else go(p.tab, d)
+        if (dual) go(panes[1].tab, d)
+        if (stack.last() != Screen.Browser) { stack.remove(Screen.Browser); stack += Screen.Browser }
     }
     fun newTab(p: Pane) { if (p.tabs.size < 8) { p.tabs += Tab(p.tab.dir); p.index = p.tabs.lastIndex; load(p.tab) } }
     fun closeTab(p: Pane, i: Int) { if (p.tabs.size > 1) { p.tabs.removeAt(i); if (p.index > i || p.index > p.tabs.lastIndex) p.index-- } }
@@ -145,13 +153,24 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         if (stack.last() == Screen.Browser) {
             val t = panes[active].tab
             if (t.selected.isNotEmpty()) { t.selected.clear(); return true }
+            if (dual) { val l = panes[0].tab; val r = panes[1].tab
+                if (r.dir != l.dir && r.dir.parentFile != l.dir && r.dir !in Roots.list) { go(r, r.dir.parentFile!!); return true }
+                if (l.dir !in Roots.list) { val d = l.dir; go(l, d.parentFile!!); go(r, d); active = 0; return true }
+                if (r.dir != l.dir) { go(r, l.dir); active = 0; return true }
+                if (stack.size > 1) stack.removeAt(stack.lastIndex); return true }
             if (t.dir !in Roots.list) { t.dir.parentFile?.let { go(t, it); return true } }
         }
         if (stack.size > 1) { stack.removeAt(stack.lastIndex); return true }
         return false
     }
     private fun save(f: android.content.SharedPreferences.Editor.() -> Unit) = sp.edit().apply(f).apply()
-    fun toggleDual() { dual = !dual; if (!dual) active = 0; save { putBoolean("dual", dual) }; refresh() }
+    /** 双栏：左边选文件夹，右边显示里面的内容 */
+    fun toggleDual() { dual = !dual; val l = panes[0].tab; val r = panes[1].tab; val d = l.dir
+        if (dual) { if (d in Roots.list) go(r, d) else { go(r, d); go(l, d.parentFile!!) } } else go(l, r.dir)
+        active = 0; save { putBoolean("dual", dual) }; refresh() }
+    fun pickLeft(f: File) { val l = panes[0].tab; val r = panes[1].tab; if (r.dir == f) { go(l, f) } else { go(r, f); active = 1 } }
+    var style by mutableStateOf(sp.getString("style", "auto")!!); private set
+    fun pickStyle(s: String) { style = s; save { putString("style", s) } }
     fun toggleGrid() { grid = !grid; save { putBoolean("grid", grid) } }
     fun toggleHidden() { hidden = !hidden; save { putBoolean("hidden", hidden) }; refresh() }
     fun sortBy(s: SortBy) { if (s == sort) desc = !desc else { sort = s; desc = s == SortBy.TIME || s == SortBy.SIZE }; save { putInt("sort", sort.ordinal); putBoolean("desc", desc) }; refresh() }

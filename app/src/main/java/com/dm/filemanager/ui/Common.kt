@@ -4,10 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.webkit.MimeTypeMap
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -33,20 +35,32 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
 
-private val Light = lightColorScheme(primary = Color(0xFF0B7A5E), onPrimary = Color.White, primaryContainer = Color(0xFFD2EFE5), onPrimaryContainer = Color(0xFF06281E),
-    secondaryContainer = Color(0xFFD9EDE6), onSecondaryContainer = Color(0xFF14201B), background = Color(0xFFF1F3F2), onBackground = Color(0xFF14181A),
-    surface = Color(0xFFF1F3F2), onSurface = Color(0xFF14181A), surfaceVariant = Color(0xFFE2E6E4), onSurfaceVariant = Color(0xFF5B6562), outline = Color(0xFF8B9592), outlineVariant = Color(0xFFDDE2E0),
-    surfaceContainer = Color.White, surfaceContainerHigh = Color.White, surfaceContainerHighest = Color(0xFFE6EAE8), surfaceContainerLow = Color.White)
+val LocalDark = staticCompositionLocalOf { false }
+/** 主色渐变，用在首页大卡片、图标底等地方 */
+val LocalGrad = staticCompositionLocalOf { listOf(Color(0xFF3B82F6), Color(0xFF6366F1)) }
+private fun style(pri: Long, onPri: Long, sel: Long, onSel: Long, bg: Long, card: Long, high: Long, line: Long, text: Long, mute: Long, d: Boolean) = (if (d) darkColorScheme() else lightColorScheme()).copy(
+    primary = Color(pri), onPrimary = Color(onPri), primaryContainer = Color(sel), onPrimaryContainer = Color(onSel), secondaryContainer = Color(sel), onSecondaryContainer = Color(onSel), background = Color(bg), onBackground = Color(text), surface = Color(bg), onSurface = Color(text),
+    surfaceVariant = Color(high), onSurfaceVariant = Color(mute), outline = Color(mute), outlineVariant = Color(line), surfaceContainer = Color(card), surfaceContainerLow = Color(card), surfaceContainerHigh = Color(card), surfaceContainerHighest = Color(high), error = Color(if (d) 0xFFFF8A80 else 0xFFC62828))
+/** 和 DM 一样的三种风格 */
+private val White = style(0xFF1A6EF5, 0xFFFFFFFF, 0xFFE3EDFF, 0xFF12306B, 0xFFF2F4F8, 0xFFFFFFFF, 0xFFE7EBF2, 0xFFE8EBF0, 0xFF1D2129, 0xFF666D78, false)
+private val Black = style(0xFF6DA2FF, 0xFF071A3B, 0xFF2A3A55, 0xFFDCE8FF, 0xFF121418, 0xFF1F2227, 0xFF2D3138, 0xFF2E3238, 0xFFE6E8EB, 0xFF9AA0AA, true)
+private val Green = style(0xFF15803D, 0xFFFFFFFF, 0xFFDCEFDC, 0xFF14401F, 0xFFEAF4E7, 0xFFF8FCF6, 0xFFDCEBD8, 0xFFDCEAD8, 0xFF2B3A2E, 0xFF5C6E5F, false)
 
-private val Dark = darkColorScheme(primary = Color(0xFF6FD6B6), onPrimary = Color(0xFF04261C), primaryContainer = Color(0xFF17463A), onPrimaryContainer = Color(0xFFCFEFE4),
-    secondaryContainer = Color(0xFF1E3B33), onSecondaryContainer = Color(0xFFE8EDEB), background = Color.Black, onBackground = Color(0xFFF0F2F1),
-    surface = Color.Black, onSurface = Color(0xFFF0F2F1), surfaceVariant = Color(0xFF2A2D2F), onSurfaceVariant = Color(0xFF9FA8A5), outline = Color(0xFF6B7471), outlineVariant = Color(0xFF2C3032),
-    surfaceContainer = Color(0xFF17191B), surfaceContainerHigh = Color(0xFF202325), surfaceContainerHighest = Color(0xFF2C3032), surfaceContainerLow = Color(0xFF17191B), error = Color(0xFFFF8A80))
-
-@Composable fun DMTheme(content: @Composable () -> Unit) = MaterialTheme(if (isSystemInDarkTheme()) Dark else Light, content = content)
-
+val STYLES = listOf("auto" to "跟随手机", "default" to "白色", "dark" to "黑色", "green" to "护眼绿")
+@Composable fun DMTheme(style: String, content: @Composable () -> Unit) {
+    val dark = style == "dark" || (style == "auto" && isSystemInDarkTheme()); val green = style == "green"
+    val view = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(dark) { (view.context as? android.app.Activity)?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } } }
+    CompositionLocalProvider(LocalDark provides dark, LocalGrad provides if (green) listOf(Color(0xFF2FA85A), Color(0xFF15703A)) else listOf(Color(0xFF3B82F6), Color(0xFF5B55E8))) {
+        MaterialTheme(if (dark) Black else if (green) Green else White, shapes = Shapes(extraLarge = RoundedCornerShape(26.dp), extraSmall = RoundedCornerShape(16.dp)), content = content) }
+}
 private fun icon(d: String) = ImageVector.Builder("i", 24.dp, 24.dp, 24f, 24f).addPath(addPathNodes(d), fill = SolidColor(Color.Black)).build()
 val IcFolder = icon("M10,4H4C2.9,4 2,4.9 2,6v12c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V8c0,-1.1 -0.9,-2 -2,-2h-8l-2,-2z")
+/** 两层颜色的文件夹 */
+val FolderArt = ImageVector.Builder("f", 48.dp, 48.dp, 24f, 24f).addPath(addPathNodes("M4.2,4h5.1c0.6,0 1.1,0.25 1.5,0.65L12.2,6h7.6C21,6 22,7 22,8.2v9.6c0,1.2 -1,2.2 -2.2,2.2H4.2C3,20 2,19 2,17.8V6.2C2,5 3,4 4.2,4z"), fill = SolidColor(Color(0xFFE39A1F)))
+    .addPath(addPathNodes("M4.2,8.6h15.6C21,8.6 22,9.6 22,10.8v7c0,1.2 -1,2.2 -2.2,2.2H4.2C3,20 2,19 2,17.8v-7C2,9.6 3,8.6 4.2,8.6z"), fill = SolidColor(Color(0xFFFFC857))).build()
+val IcMove = icon("M20,6h-8l-2,-2H4C2.9,4 2,4.9 2,6v12c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V8c0,-1.1 -0.9,-2 -2,-2zM12,17v-3H8v-3h4V8l4.5,4.5L12,17z")
+val IcLock = icon("M18,8h-1V6c0,-2.76 -2.24,-5 -5,-5S7,3.24 7,6v2H6c-1.1,0 -2,0.9 -2,2v10c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V10c0,-1.1 -0.9,-2 -2,-2zM12,17c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2 2,0.9 2,2 -0.9,2 -2,2zM15.1,8H8.9V6c0,-1.71 1.39,-3.1 3.1,-3.1 1.71,0 3.1,1.39 3.1,3.1v2z")
 val IcGrid = icon("M3,3h8v8H3zM13,3h8v8h-8zM3,13h8v8H3zM13,13h8v8h-8z")
 val IcRows = icon("M3,5h18v2H3zM3,11h18v2H3zM3,17h18v2H3z")
 val IcSort = icon("M3,18h6v-2H3v2zM3,6v2h18V6H3zM3,13h12v-2H3v2z")
@@ -75,10 +89,11 @@ fun Kind.color() = when (this) {
 }
 fun Kind.glyph() = when (this) { Kind.IMAGE -> IcImage; Kind.VIDEO -> IcVideo; Kind.AUDIO -> IcAudio; Kind.ARCHIVE -> IcZip; else -> null }
 /** 深色界面里把颜色提亮，保证看得清 */
-@Composable fun Color.tone() = if (isSystemInDarkTheme()) androidx.compose.ui.graphics.lerp(this, Color.White, 0.3f) else this
-@Composable fun Circle(i: ImageVector?, c: Color, s: Dp = 46.dp, text: String = "") = Box(Modifier.size(s).background(c.copy(alpha = if (isSystemInDarkTheme()) 0.26f else 0.14f), androidx.compose.foundation.shape.CircleShape), Alignment.Center) {
-    if (i != null) Icon(i, null, Modifier.size(s * 0.48f), tint = c.tone()) else Text(text, color = c.tone(), fontWeight = FontWeight.Bold, fontSize = (s.value * 0.27f).sp) }
-@Composable fun Panel(m: Modifier = Modifier, c: @Composable ColumnScope.() -> Unit) = Column(m.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainer), content = c)
+@Composable fun Color.tone() = if (LocalDark.current) androidx.compose.ui.graphics.lerp(this, Color.White, 0.3f) else this
+/** 渐变色方圆图标 */
+@Composable fun Circle(i: ImageVector?, c: Color, s: Dp = 46.dp, text: String = "") = Box(Modifier.size(s).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(c, Color.White, 0.22f), c)), RoundedCornerShape(s * 0.32f)), Alignment.Center) {
+    if (i != null) Icon(i, null, Modifier.size(s * 0.5f), tint = Color.White) else Text(text, color = Color.White, fontWeight = FontWeight.Bold, fontSize = (s.value * 0.27f).sp) }
+@Composable fun Panel(m: Modifier = Modifier, c: @Composable ColumnScope.() -> Unit) = Column(m.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surfaceContainer), content = c)
 
 /** PDF 第一页、安装包图标、歌曲封面 */
 object Thumb {
@@ -97,7 +112,7 @@ object Thumb {
 /** 简单预览图：图片、视频、PDF、安装包、歌曲封面；words=true 时文本文件显示开头几行 */
 @Composable fun Preview(f: File, m: Modifier, glyph: Dp, words: Boolean = false) {
     val kind = Kind.of(f.name); val c = LocalContext.current; val e = f.extension.lowercase(); val own = e == "pdf" || e == "apk" || kind == Kind.AUDIO; val col = kind.color()
-    Box(m.background(MaterialTheme.colorScheme.surfaceContainer).background(col.copy(alpha = if (isSystemInDarkTheme()) 0.26f else 0.14f)), Alignment.Center) {
+    Box(m.background(MaterialTheme.colorScheme.surfaceContainer).background(col.copy(alpha = if (LocalDark.current) 0.26f else 0.14f)), Alignment.Center) {
         val g = kind.glyph()
         if (g != null) Icon(g, null, Modifier.size(glyph), tint = col.tone()) else Text(f.extension.uppercase().take(4).ifEmpty { "文件" }, color = col.tone(), fontSize = (glyph.value * 0.56f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
         if (own) { val b by produceState(Thumb.peek(f), f) { if (value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Thumb.load(c, f) } }
@@ -111,14 +126,17 @@ object Thumb {
 }
 
 @Composable fun FileIcon(f: File, dir: Boolean, s: Dp) =
-    if (dir) Box(Modifier.size(s), Alignment.Center) { Icon(IcFolder, null, Modifier.size(s * 0.96f), tint = Color(0xFFF0B03F)) }
+    if (dir) Box(Modifier.size(s), Alignment.Center) { Image(FolderArt, null, Modifier.size(s)) }
     else Preview(f, Modifier.size(s).clip(RoundedCornerShape(s * 0.24f)), s * 0.46f)
 
 /** check 不为空时，右边一直显示勾选框，点勾选框选中，点其他地方照常打开 */
-@Composable fun FileRow(f: File, selected: Boolean, dense: Boolean, showPath: Boolean, onClick: () -> Unit, check: (() -> Unit)? = null, bytes: Long? = null, onLong: () -> Unit) {
+@Composable fun FileRow(f: File, selected: Boolean, dense: Boolean, showPath: Boolean, onClick: () -> Unit, check: (() -> Unit)? = null, bytes: Long? = null, edge: Int = -1, mark: Boolean = false, tag: String? = null, onLong: () -> Unit) {
     val dir = remember(f) { f.isDirectory }; val vis = !dense && !dir && Kind.of(f.name).let { it == Kind.IMAGE || it == Kind.VIDEO }
-    val info = remember(f, f.lastModified(), bytes) { (if (dir && bytes == null) "" else size(bytes ?: f.length()) + "  ·  ") + (if (showPath) pretty(f.parentFile!!) else timeFmt.format(Date(f.lastModified()))) }
-    Row(Modifier.fillMaxWidth().background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+    val kids by produceState(-1, f, f.lastModified()) { if (dir && !dense && bytes == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { f.list()?.size ?: -1 } }
+    val info = remember(f, f.lastModified(), bytes, kids) { (if (dir && bytes == null) (if (kids >= 0) "$kids 项  ·  " else "") else size(bytes ?: f.length()) + "  ·  ") + (if (showPath) pretty(f.parentFile!!) else timeFmt.format(Date(f.lastModified()))) }
+    // edge：在卡片里的位置，1 第一行，2 最后一行，3 只有一行，0 中间，-1 不用卡片
+    val r = 20.dp; val shape = RoundedCornerShape(topStart = if (edge and 1 == 1 && edge > 0) r else 0.dp, topEnd = if (edge and 1 == 1 && edge > 0) r else 0.dp, bottomStart = if (edge and 2 == 2 && edge > 0) r else 0.dp, bottomEnd = if (edge and 2 == 2 && edge > 0) r else 0.dp)
+    Row(Modifier.fillMaxWidth().then(if (edge >= 0) Modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainer) else Modifier).background(if (selected || mark) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
         .combinedClickable(onClick = onClick, onLongClick = onLong).padding(horizontal = if (dense) 8.dp else 16.dp, vertical = if (dense) 7.dp else 9.dp), verticalAlignment = Alignment.CenterVertically) {
         FileIcon(f, dir, if (dense) 34.dp else if (vis) 54.dp else 46.dp)
         Spacer(Modifier.width(if (dense) 8.dp else 14.dp))
@@ -126,13 +144,15 @@ object Thumb {
             Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = if (dense) 13.sp else 15.5.sp, lineHeight = if (dense) 16.sp else 20.sp)
             if (!dense) Text(info, Modifier.padding(top = 2.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (check != null) Checkbox(selected, { check() }) else if (selected) Icon(IcCheck, "已选中", tint = MaterialTheme.colorScheme.primary)
+        if (tag != null) Text(tag, Modifier.padding(start = 8.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(7.dp)).padding(6.dp, 1.dp), fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (check != null) Checkbox(selected, { check() }) else if (selected) Icon(IcCheck, "已选中", Modifier.size(24.dp).background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape).padding(3.dp), tint = MaterialTheme.colorScheme.onPrimary) else if (mark) Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
     }
 }
 /** 图片、视频、最近文件用的方格墙，按日期分组 */
 @Composable fun PhotoWall(files: List<File>, sel: List<File>, onClick: (File) -> Unit, onLong: (File) -> Unit) {
     val days = remember(files) { val d = SimpleDateFormat("yyyy年M月d日", Locale.CHINA); val now = d.format(Date()); val y = d.format(Date(System.currentTimeMillis() - 86400_000L)); files.groupBy { d.format(Date(it.lastModified())) }.map { (k, v) -> (if (k == now) "今天" else if (k == y) "昨天" else k) to v } }
-    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Adaptive(108.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp, 0.dp, 12.dp, 24.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    val gs = androidx.compose.foundation.lazy.grid.rememberLazyGridState(); KeepVisible(gs, sel.isNotEmpty(), sel.lastOrNull()?.path)
+    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Adaptive(108.dp), Modifier.fillMaxSize(), gs, contentPadding = PaddingValues(12.dp, 0.dp, 12.dp, 24.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         days.forEach { (d, l) ->
             item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { Text(d, Modifier.padding(6.dp, 14.dp, 6.dp, 4.dp), fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
             items(l.size, key = { l[it].path }) { i -> val f = l[i]; Tile(f, f in sel, Modifier.aspectRatio(1f), { onClick(f) }) { onLong(f) } }
@@ -151,7 +171,7 @@ object Thumb {
         Button({ close(); vm.erase(files, false, emptyOnly, done) }, Modifier.fillMaxWidth()) { Text("放进回收站") }
         OutlinedButton({ close(); vm.erase(files, true, emptyOnly, done) }, Modifier.fillMaxWidth()) { Text("彻底删除", color = MaterialTheme.colorScheme.error) } } }, confirmButton = { TextButton(close) { Text("取消") } })
 @Composable fun DeleteBar(n: Int, bytes: Long, off: String? = null, f: () -> Unit) = Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
-    Text(off ?: "已选 $n 项，${size(bytes)}", Modifier.weight(1f)); Button(f, enabled = off == null, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = if (isSystemInDarkTheme()) Color.Black else Color.White)) { Text("删除") } } }
+    Text(off ?: "已选 $n 项，${size(bytes)}", Modifier.weight(1f)); Button(f, enabled = off == null, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = if (LocalDark.current) Color.Black else Color.White)) { Text("删除") } } }
 
 val IcCheck = icon("M9,16.2L4.8,12l-1.4,1.4L9,19 21,7l-1.4,-1.4L9,16.2z")
 
@@ -203,19 +223,19 @@ fun openFile(c: Context, f: File, vm: MainVM, siblings: List<File> = listOf(f)) 
 /** 选中文件后的底部操作栏 */
 @Composable fun Actions(vm: MainVM, files: List<File>, here: File?, otherPane: File?, clear: () -> Unit) {
     val c = LocalContext.current; var dlg by remember { mutableStateOf("") }; val close = { dlg = "" }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp)) {
-            @Composable fun B(t: String, f: () -> Unit) = TextButton(f, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(t, color = if (t == "删除") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) }
-            B("复制") { vm.clip = Clip(files.toList(), false); clear(); vm.message = "已复制，到目标文件夹点“粘贴”" }
-            B("移动") { vm.clip = Clip(files.toList(), true); clear(); vm.message = "到目标文件夹点“粘贴”" }
-            B("删除") { dlg = "del" }
-            B(if (files.size == 1) "重命名" else "批量改名") { dlg = if (files.size == 1) "ren" else "batch" }
-            B("分享") { share(c, files, vm) }
-            B("快传") { val l = files.filter { it.isFile }; if (l.isEmpty()) vm.message = "文件夹请先压缩，再用快传发" else { vm.quickFiles = l; if (l.size < files.size) vm.message = "已跳过文件夹，请先压缩再发"; clear(); vm.push(Screen.Quick) } }
-            B("压缩") { dlg = "zip" }
-            if (otherPane != null) B("复制到另一栏") { dlg = "other" }
-            if (files.size == 1) { if (files[0].isFile) B("用其他应用打开") { openOther(c, files[0], vm) } else B("收藏") { vm.toggleMark(files[0]); clear() } }
-            if (files.size == 1) B("详情") { dlg = "info" }
+    var more by remember { mutableStateOf(false) }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp), shadowElevation = 10.dp) {
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(6.dp, 6.dp)) {
+            @Composable fun B(t: String, i: ImageVector, m: Modifier, red: Boolean = false, f: () -> Unit) = Column(m.clip(RoundedCornerShape(14.dp)).clickable(onClick = f).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) { val col = if (red) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface; Icon(i, null, Modifier.size(23.dp), tint = col); Text(t, Modifier.padding(top = 4.dp), fontSize = 12.sp, color = col) }
+            B("复制", IcCopy, Modifier.weight(1f)) { vm.clip = Clip(files.toList(), false); clear(); vm.message = "已复制，到目标文件夹点“粘贴”" }
+            B("移动", IcMove, Modifier.weight(1f)) { vm.clip = Clip(files.toList(), true); clear(); vm.message = "到目标文件夹点“粘贴”" }
+            B("删除", IcSweep, Modifier.weight(1f), true) { dlg = "del" }
+            B("快传", IcSwap, Modifier.weight(1f)) { val l = files.filter { it.isFile }; if (l.isEmpty()) vm.message = "文件夹请先压缩，再用快传发" else { vm.quickFiles = l; if (l.size < files.size) vm.message = "已跳过文件夹，请先压缩再发"; clear(); vm.push(Screen.Quick) } }
+            Box(Modifier.weight(1f)) { B("更多操作", androidx.compose.material.icons.Icons.Default.MoreVert, Modifier.fillMaxWidth()) { more = true }
+                DropdownMenu(more, { more = false }) { @Composable fun M(t: String, f: () -> Unit) = DropdownMenuItem({ Text(t) }, { more = false; f() })
+                    M(if (files.size == 1) "重命名" else "批量改名") { dlg = if (files.size == 1) "ren" else "batch" }; M("分享") { share(c, files, vm) }; M("压缩") { dlg = "zip" }
+                    if (otherPane != null) M("复制到另一栏") { dlg = "other" }
+                    if (files.size == 1) { if (files[0].isFile) M("用其他应用打开") { openOther(c, files[0], vm) } else M(if (files[0] in vm.marks) "取消收藏" else "收藏") { vm.toggleMark(files[0]); clear() }; M("详情") { dlg = "info" } } } }
         }
     }
     val fs = remember(dlg) { files.toList() }
@@ -262,3 +282,11 @@ fun openFile(c: Context, f: File, vm: MainVM, siblings: List<File> = listOf(f)) 
         if (pw.isNotEmpty()) Text("请记好密码，忘记后无法找回。文件名仍然看得到。", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     } }, confirmButton = { TextButton({ close(); vm.run("正在压缩", done = { f: File -> vm.message = "已生成 ${f.name}"; clear() }) { p -> FileOps.unique(dir, "$n.zip").also { Archives.create(fs, it, pw, p) } } }, enabled = err == null) { Text("压缩") } }, dismissButton = { TextButton(close) { Text("取消") } })
 }
+
+/** 底部操作栏出现时列表会变矮：刚选中的那一行如果被挡住，就往上滚到看得见 */
+@Composable fun KeepVisible(st: androidx.compose.foundation.lazy.LazyListState, on: Boolean, key: Any?) = LaunchedEffect(on) { if (on && key != null) { repeat(3) { withFrameNanos { } }
+    val l = st.layoutInfo; val x = l.visibleItemsInfo.firstOrNull { it.key == key }; val end = l.viewportEndOffset - l.afterContentPadding
+    if (x == null) { val i = l.visibleItemsInfo.lastOrNull()?.size ?: 0; st.animateScrollBy(i * 2f) } else if (x.offset + x.size > end) st.animateScrollBy((x.offset + x.size - end).toFloat() + 12f) } }
+@Composable fun KeepVisible(st: androidx.compose.foundation.lazy.grid.LazyGridState, on: Boolean, key: Any?) = LaunchedEffect(on) { if (on && key != null) { repeat(3) { withFrameNanos { } }
+    val l = st.layoutInfo; val x = l.visibleItemsInfo.firstOrNull { it.key == key }; val end = l.viewportEndOffset - l.afterContentPadding
+    if (x == null) { val i = l.visibleItemsInfo.lastOrNull()?.size?.height ?: 0; st.animateScrollBy(i.toFloat()) } else if (x.offset.y + x.size.height > end) st.animateScrollBy((x.offset.y + x.size.height - end).toFloat() + 12f) } }
