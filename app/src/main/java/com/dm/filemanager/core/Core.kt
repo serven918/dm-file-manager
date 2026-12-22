@@ -94,6 +94,10 @@ object FileOps {
         if (!f.renameTo(t)) throw IOException("重命名失败：${f.name}")
         return t
     }
+    /** 按类型放进子文件夹（图片、视频、文档……）；放不进去就留在原处，绝不丢文件 */
+    fun sortInto(f: File, base: File): File { val d = File(base, Kind.of(f.name).label)
+        if (!d.isDirectory && !d.mkdirs()) return f
+        val t = unique(d, f.name); return if (f.renameTo(t)) t else f }
     fun create(dir: File, name: String, folder: Boolean): File {
         nameError(name)?.let { throw IOException(it) }
         val t = File(dir, name)

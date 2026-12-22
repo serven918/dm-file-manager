@@ -73,7 +73,7 @@ object Quick {
                 if (n > dir.usableSpace) { ui.post { message = "手机空间不够，没有接收“$from”发来的 ${size(n)}" }; return false }
                 return true }
             override fun progress(from: String, name: String, got: Long, size: Long) = set(Prog(false, "正在接收：$name\n来自 $from", got, size))
-            override fun file(f: File, from: String) { synchronized(batch) { batch += f }; android.media.MediaScannerConnection.scanFile(app, arrayOf(f.path), null, null) }
+            override fun file(f: File, from: String) { val t = com.dm.filemanager.core.FileOps.sortInto(f, dir); synchronized(batch) { batch += t }; android.media.MediaScannerConnection.scanFile(app, arrayOf(t.path), null, null) }
             override fun done(from: String, count: Int) { val l = synchronized(batch) { batch.toList().also { batch.clear() } }; set(null)
                 ui.post { changes++; if (l.isNotEmpty()) { received = (l + received).take(50); arrived = from to l; if (!front) tell("收到 ${l.size} 个文件", "来自 $from") } } }
         })

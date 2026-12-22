@@ -123,8 +123,9 @@ private class Query(val name: String, val kind: Kind?, val content: String)
 }
 
 /** 分组勾选删除：垃圾清理、应用文件夹、应用残留共用 */
-@Composable fun Groups(vm: MainVM, title: String, r: Result<List<Search.Junk>>?, wait: String, empty: String, top: @Composable () -> Unit = {}) {
+@Composable fun Groups(vm: MainVM, title: String, r: Result<List<Search.Junk>>?, wait: String, empty: String, expand: Boolean = false, top: @Composable () -> Unit = {}) {
     val c = LocalContext.current; val l = r?.getOrNull(); var sel by remember { mutableStateOf(emptySet<File>()) }; var open by remember { mutableStateOf(emptySet<String>()) }; var ask by remember { mutableStateOf(false) }
+    LaunchedEffect(l != null) { if (expand && l != null) open = l.map { it.label }.toSet() }
     LaunchedEffect(l) { if (l != null) sel = l.filter { it.safe }.flatMap { it.files }.toSet() }
     val bytes = remember(sel, l) { l.orEmpty().sumOf { j -> j.files.sumOf { if (it in sel) j.size(it) else 0L } } }
     Page(title, vm, bottom = { if (sel.isNotEmpty() && l != null) DeleteBar(sel.size, bytes) { ask = true } }) {
@@ -183,11 +184,22 @@ private class DirRow(val pkg: String, val name: String, val size: AppSize, val d
     val l = dirs?.getOrNull(); val r by scan(vm.version, l?.map { it.first.path }) { p -> l?.let { AppFiles.suggest(it.map { x -> x.first }, p) } ?: emptyList() }
     val sz = remember(vm.version, s.pkg) { runCatching { appSize(c, c.packageManager.getApplicationInfo(s.pkg, 0), usageOn(c)) }.getOrNull() }
     val shut = Build.VERSION.SDK_INT >= 30 && l.orEmpty().none { "/Android/data/" in it.first.path }
-    Groups(vm, s.name, if (l == null) null else r, "正在检查文件…", if (l.isNullOrEmpty()) "这个应用没有能打开的文件夹" else "文件夹是空的") {
-        sz?.let { z -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(androidx.compose.ui.graphics.Brush.linearGradient(LocalGrad.current)).padding(20.dp, 16.dp), horizontalArrangement = Arrangement.SpaceBetween) { (if (z.full) listOf("一共" to z.sum, "应用" to z.app, "数据" to z.data - z.cache, "缓存" to z.cache) else listOf("安装包" to z.app, "能看到的文件" to l.orEmpty().sumOf { it.second })).forEach { (n, v) -> Column { Text(size(v.coerceAtLeast(0)), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp); Text(n, color = Color(0xE6FFFFFF), fontSize = 12.sp) } } } }
-        if (!l.isNullOrEmpty()) Panel(Modifier.padding(top = 12.dp)) { l.forEach { (d, n) -> Row(Modifier.fillMaxWidth().clickable { vm.openDir(d, true) }.padding(16.dp, 9.dp), verticalAlignment = Alignment.CenterVertically) { FileIcon(d, true, 38.dp); Column(Modifier.weight(1f).padding(horizontal = 14.dp)) { Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(pretty(d.parentFile!!) + "\n包含隐藏文件", fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Text(size(n) + "  ›", color = MaterialTheme.colorScheme.onSurfaceVariant) } } }
-        if (shut) Panel(Modifier.padding(top = 12.dp)) { Column(Modifier.padding(18.dp, 14.dp)) { Text("更多缓存要在系统里清", fontWeight = FontWeight.SemiBold); Text("安卓 11 以后，系统不让普通软件打开 Android/data。点下面的按钮，再点“存储”→“清除缓存”。不要点“清除数据”，那会删掉登录和聊天记录。", Modifier.padding(vertical = 6.dp), fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FilledTonalButton({ c.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${s.pkg}"))) }) { Text("去系统里清缓存") } } } } }
+    val see = l.orEmpty().filter { it.second > 0 }; val mute = MaterialTheme.colorScheme.onSurfaceVariant
+    Groups(vm, s.name, if (l == null) null else r, "正在检查文件…", "这个应用没有在公共文件夹里放文件", true) {
+        // 第一块：应用自己的空间，系统锁住，只能去系统或应用里清
+        sz?.let { z -> Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(androidx.compose.ui.graphics.Brush.linearGradient(LocalGrad.current)).padding(20.dp, 16.dp)) {
+            Text(if (z.full) "应用自己占用" else "安装包大小", color = Color(0xE6FFFFFF), fontSize = 13.sp); Text(size(z.sum), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 30.sp)
+            if (z.full) Row(Modifier.padding(top = 10.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { listOf("应用" to z.app, "数据" to z.data - z.cache, "缓存" to z.cache).forEach { (n, v) -> Column { Text(size(v.coerceAtLeast(0)), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp); Text(n, color = Color(0xE6FFFFFF), fontSize = 12.sp) } } } } }
+        if (shut) Panel(Modifier.padding(top = 12.dp)) { Column(Modifier.padding(18.dp, 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) { Icon(IcLock, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary); Text("这部分被系统锁住，这里看不到文件", Modifier.padding(start = 10.dp), fontWeight = FontWeight.SemiBold) }
+            Text("缓存：点“清缓存”，进去后点“存储”→“清除缓存”。不要点“清除数据”，那会删掉登录和聊天记录。", Modifier.padding(top = 8.dp), fontSize = 13.sp, lineHeight = 19.sp, color = mute)
+            Text(if (s.pkg == "com.tencent.mm") "数据：在微信里点“我”→“设置”→“通用”→“存储空间”。清缓存不影响聊天记录；“聊天记录”那一项会删掉聊天里的内容，先看清楚。" else "数据：打开应用，在它的设置里找“存储空间”或“清理缓存”。", Modifier.padding(top = 6.dp), fontSize = 13.sp, lineHeight = 19.sp, color = mute)
+            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { val p = PaddingValues(8.dp, 0.dp)
+                Button({ c.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${s.pkg}"))) }, Modifier.weight(1f), contentPadding = p) { Text(if (sz?.full == true) "清缓存 ${size(sz.cache)}" else "清缓存", maxLines = 1) }
+                c.packageManager.getLaunchIntentForPackage(s.pkg)?.let { go -> FilledTonalButton({ runCatching { c.startActivity(go) } }, Modifier.weight(1f), contentPadding = p) { Text("打开" + s.name, maxLines = 1, overflow = TextOverflow.Ellipsis) } } } } }
+        // 第二块：公共文件夹里的，可以直接看和删
+        Row(Modifier.padding(14.dp, 22.dp, 14.dp, 0.dp), verticalAlignment = Alignment.Bottom) { Column(Modifier.weight(1f)) { Text("能在这里删的", fontSize = 17.sp, fontWeight = FontWeight.Bold); Text("公共文件夹里的文件，和上面分开算", fontSize = 12.5.sp, color = mute) }; Text(size(see.sumOf { it.second }), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = MaterialTheme.colorScheme.primary) }
+        if (see.isNotEmpty()) Panel(Modifier.padding(top = 10.dp)) { see.forEach { (d, n) -> Row(Modifier.fillMaxWidth().clickable { vm.openDir(d, true) }.padding(16.dp, 9.dp), verticalAlignment = Alignment.CenterVertically) { FileIcon(d, true, 38.dp); Column(Modifier.weight(1f).padding(horizontal = 14.dp)) { Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(pretty(d.parentFile!!), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = mute) }; Text(size(n) + "  ›", color = mute) } } } } }
 @Composable fun SearchBox(q: String, hint: String, set: (String) -> Unit) = TextField(q, set, Modifier.fillMaxWidth().padding(horizontal = 14.dp), placeholder = { Text(hint) }, leadingIcon = { Icon(androidx.compose.material.icons.Icons.Default.Search, null) }, singleLine = true, shape = RoundedCornerShape(28.dp),
     colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest))
 
