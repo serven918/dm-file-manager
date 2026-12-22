@@ -66,7 +66,10 @@ object Search {
         return Space(kinds, top.toList().sortedByDescending { it.second }, big.sortedByDescending { it.first }.map { it.second })
     }
 
-    class Junk(val label: String, val note: String, val files: List<File>, val safe: Boolean) { val bytes = files.sumOf { if (it.isDirectory) 0L else it.length() } }
+    class Junk(val label: String, val note: String, val files: List<File>, val safe: Boolean, val sizes: Map<File, Long> = emptyMap(), val emptyOnly: Boolean = false) {
+        fun size(f: File) = sizes[f] ?: if (f.isDirectory) 0L else f.length()
+        val bytes = files.sumOf { size(it) }
+    }
     fun junk(roots: List<File>, p: Progress, now: Long = System.currentTimeMillis()): List<Junk> {
         val tmp = ArrayList<File>(); val log = ArrayList<File>(); val thumb = ArrayList<File>(); val apk = ArrayList<File>(); val empty = ArrayList<File>()
         val day = now - 86400_000L
@@ -85,7 +88,7 @@ object Search {
             }
         }
         return listOf(Junk("临时文件", "一天前的临时文件和没下完的下载", tmp, true), Junk("缩略图缓存", "需要时系统会重新生成", thumb, true),
-            Junk("空文件夹", "里面什么都没有", empty, true), Junk("日志文件", "应用留下的运行记录", log, false),
+            Junk("空文件夹", "里面什么都没有", empty, true, emptyOnly = true), Junk("日志文件", "应用留下的运行记录", log, false),
             Junk("安装包", "装完应用后通常不再需要", apk, false)).filter { it.files.isNotEmpty() }
     }
 }

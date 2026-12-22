@@ -107,7 +107,7 @@ object FileOps {
         if (!Files.isSymbolicLink(f.toPath())) f.listFiles()?.forEach { purge(it, p) }
         if (!f.delete() && f.exists()) throw IOException("删除失败：${f.name}")
     }
-    private fun copyTree(src: File, dst: File, p: Progress) {
+    internal fun copyTree(src: File, dst: File, p: Progress) {
         p.check()
         if (src.isDirectory) {
             if (!dst.mkdirs() && !dst.isDirectory) throw IOException("无法创建文件夹：${dst.name}")

@@ -21,7 +21,12 @@ object Trash {
         // 先写来源记录再移动，中途断电也能找回
         File(box, "info.json").writeText(JSONObject().put("path", f.path).put("time", System.currentTimeMillis()).toString())
         val data = File(box, "data").apply { mkdir() }
-        if (!f.renameTo(File(data, f.name))) { FileOps.purge(box); throw IOException("删除失败：${f.name}") }
+        val to = File(data, f.name)
+        if (!f.renameTo(to)) {
+            // 有些文件夹（例如 Android/media）不能直接移动：先完整复制，再删原来的
+            try { FileOps.copyTree(f, to, Progress()) } catch (e: Exception) { runCatching { FileOps.purge(box) }; throw IOException("删除失败：${f.name}") }
+            FileOps.purge(f)
+        }
     }
     fun list(): List<Item> = Roots.list.flatMap { r ->
         File(r, DIR).listFiles { x -> x.isDirectory }.orEmpty().mapNotNull { b ->

@@ -28,6 +28,12 @@ sealed interface Screen {
     data object About : Screen
     data object MyApps : Screen
     data class Help(val page: String) : Screen
+    data object Quick : Screen
+    data object Recent : Screen
+    data object Marks : Screen
+    data object AppDirs : Screen
+    data class AppDir(val pkg: String, val name: String) : Screen
+    data object Residue : Screen
     data class Zip(val file: File) : Screen
     data class Images(val files: List<File>, val index: Int) : Screen
     data class Media(val file: File) : Screen
@@ -59,11 +65,38 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     val marks = mutableStateListOf<File>()
     var granted by mutableStateOf(false)
     var roots by mutableStateOf<List<Pair<String, File>>>(emptyList())
+    var quickFiles by mutableStateOf<List<File>>(emptyList())
     var clip by mutableStateOf<Clip?>(null)
     var job by mutableStateOf<Job2?>(null); private set
     var message by mutableStateOf<String?>(null)
     /** 文件有变化时加一，各页面据此重新读取 */
     var version by mutableIntStateOf(0)
+    var recent by mutableStateOf<List<File>>(emptyList()); private set
+    var gateShown by mutableStateOf(sp.getBoolean("upShown", false)); private set
+    var betaOn by mutableStateOf(sp.getBoolean("upBeta", false).also { Update.beta = it }); private set
+    private var gateFails = 0; private var gateUntil = 0L
+    fun tryGate(pin: String): String? {
+        val now = System.currentTimeMillis(); if (now < gateUntil) return "输错次数太多，请 ${(gateUntil - now) / 1000 + 1} 秒后再试"
+        if (!Update.gate(pin)) { if (++gateFails >= 5) { gateFails = 0; gateUntil = now + 60_000 }; return "密码不对" }
+        gateFails = 0; gateShown = true; save { putBoolean("upShown", true) }; return null
+    }
+    fun switchBeta(on: Boolean) { betaOn = on; Update.beta = on; update = null; save { putBoolean("upBeta", on) }; checkUpdate() }
+    private fun loadRecent() = viewModelScope.launch { recent = withContext(Dispatchers.IO) { runCatching { queryRecent(200) }.getOrDefault(emptyList()) } }
+    private fun queryRecent(n: Int): List<File> {
+        if (testRoots != null) { val l = ArrayList<File>(); roots.forEach { Search.walk(it.second, Progress(), false) { f -> l += f } }; return l.sortedByDescending { it.lastModified() }.take(n) }
+        val out = ArrayList<File>(); val col = android.provider.MediaStore.Files.FileColumns.DATA
+        getApplication<Application>().contentResolver.query(android.provider.MediaStore.Files.getContentUri("external"), arrayOf(col), null, null, android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED + " DESC")?.use { c ->
+            while (c.moveToNext() && out.size < n) { val f = File(c.getString(0) ?: continue)
+                if ("/." !in f.path && "/Android/" !in f.path && Kind.of(f.name) != Kind.OTHER && f.isFile) out += f } }
+        return out
+    }
+    /** 批量删除：放进回收站，或彻底删除 */
+    fun erase(l: List<File>, forever: Boolean, emptyOnly: Set<File> = emptySet(), done: () -> Unit = {}) = run(if (forever) "正在彻底删除" else "正在删除", done = { r: Pair<Int, String?> ->
+        message = (if (forever) "已彻底删除 ${r.first} 项" else "已把 ${r.first} 项放进回收站") + (r.second?.let { "，有的没删掉：$it" } ?: ""); done() }) { p ->
+        var n = 0; var err: String? = null
+        l.forEach { f -> p.say(f.name)
+            try { if (f in emptyOnly) { if (f.delete()) n++ } else if (f.exists()) { if (forever) FileOps.purge(f, p) else Trash.put(f); n++ } } catch (e: Cancelled) { throw e } catch (e: Exception) { err = e.message } }
+        n to err }
     var update by mutableStateOf<Update.Info?>(null)
     var updateText by mutableStateOf("打开软件时会自动检查"); private set
     fun checkUpdate() { updateText = "正在检查…"
@@ -83,13 +116,14 @@ class MainVM(app: Application) : AndroidViewModel(app) {
                 .mapNotNull { v -> v.directory?.let { v.getDescription(c) to it } }
         else c.getExternalFilesDirs(null).filterNotNull().map { File(it.path.substringBefore("/Android/")) }.filter { it != main }.map { "存储卡 ${it.name}" to it })
         Roots.list = roots.map { it.second }
+        if (testRoots == null) com.dm.filemanager.web.Quick.start(c, File(main, "Download/DM"))
         panes.forEach { p ->
             p.tabs.removeAll { t -> Roots.of(t.dir) == null } // 拔掉的卡
             if (p.tabs.isEmpty()) { p.tabs += Tab(roots[0].second); p.index = 0 }
         }
         refresh()
     }
-    fun refresh() { version++; panes.forEachIndexed { i, p -> if (i == 0 || dual) p.tabs.forEach(::load) } }
+    fun refresh() { version++; loadRecent(); panes.forEachIndexed { i, p -> if (i == 0 || dual) p.tabs.forEach(::load) } }
     fun load(t: Tab) {
         val d = t.dir
         viewModelScope.launch {

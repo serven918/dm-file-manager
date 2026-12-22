@@ -108,4 +108,24 @@ class CoreTest {
     /** 手动检查网页用：DM_WEB=1 时开着服务器，直到出现 /tmp/dm-stop */
     @Test fun manualWeb() { Assume.assumeTrue(System.getenv("DM_WEB") == "1"); f("相册/海边.jpg"); f("旧文件.txt"); f("合同.docx"); f("<img src=x onerror=alert(1)>.txt".replace("<", "＜")); File(r, "a&b' x.txt").writeText("q")
         val s = WebServer("127.0.0.1", 8099, "123456", File("src/main/assets/pc.html").readText()); s.start(5000, true); File("/tmp/dm-root").writeText(r.path); while (!File("/tmp/dm-stop").exists()) Thread.sleep(200); s.stop() }
+    @Test fun gate() { File("../keystore.properties").takeIf { it.exists() }?.readLines()?.firstOrNull { it.startsWith("gate=") }?.let { assertTrue(Update.gate(it.substring(5))) }; assertFalse(Update.gate("0000")); assertFalse(File("../CHANGELOG.md").readText().contains("测试版")) }
+    @Test fun appFiles() {
+        f("Android/media/com.gone.app/x.jpg"); f("Android/media/com.here.app/cache/a.bin"); f("Android/media/com.here.app/logs/b.txt"); f("Android/media/com.here.app/pic/c.jpg"); f("com.gone.tool/data"); f("DCIM/a.jpg"); f("My.Folder/a"); f("BaiduNetdisk/片.mp4"); f("autonavi/m")
+        val inst = setOf("com.here.app", "me", "a.b", "c.d", "e.f"); val r1 = AppFiles.residue(listOf(r), inst, "me", p)
+        assertEquals(setOf("com.gone.tool", "autonavi"), r1[0].files.map { it.name }.toSet()); assertEquals(setOf("com.gone.app", "BaiduNetdisk"), r1[1].files.map { it.name }.toSet()); assertFalse(r1[1].safe)
+        fails { AppFiles.residue(listOf(r), emptySet(), "me", p) }
+        val d = AppFiles.folders(listOf(r), "com.here.app", "这里"); assertEquals(1, d.size); val s = AppFiles.suggest(d, p); assertEquals(listOf("a.bin", "b.txt"), s.flatMap { it.files }.map { it.name })
+    }
+    private class Mem(val me: String) : com.dm.core.QuickTransfer.Pairs { val m = HashMap<String, String>(); override fun id() = me; override fun key(p: String) = m[p]; override fun add(p: String, n: String?, k: String) { m[p] = k }; override fun remove(p: String) { m.remove(p) } }
+    /** 和电脑 DM 的真实代码互传（需要 node） */
+    @Test fun quickWithPc() { val js = File("/home/claude/serven918/download-manager/player/quicktransfer.js"); Assume.assumeTrue(js.exists())
+        val recv = File(r, "Download/DM"); val phone = Mem("phone01"); var code: String? = null
+        val q = com.dm.core.QuickTransfer("手机 · DM文件管理器", "phone", recv, object : com.dm.core.QuickTransfer.Listener { override fun ask(a: String, b: List<com.dm.core.QuickTransfer.FileInfo>, c: String) = true; override fun progress(a: String, b: String, c: Long, d: Long) {}; override fun file(f: File, a: String) {}; override fun done(a: String, n: Int) {} })
+        q.setPairs(phone, object : com.dm.core.QuickTransfer.PairListener { override fun pairCode(c: String?, f: String) { if (c != null) code = c }; override fun paired(f: String) {} }); q.start(47998)
+        val src = f("合同 1.pdf", "x".repeat(700_000)); val pc = File(r, "pc")
+        val pr = ProcessBuilder("node", "-e", "const qt=require(process.argv[1]);const pa=qt.pairStore(process.argv[3]);const t={host:'127.0.0.1',port:${q.port}};(async()=>{const a=await qt.send({...t,files:[process.argv[2]],from:'电脑',pairs:pa});console.log('A '+JSON.stringify(a));await qt.pairRequest({...t,pairs:pa,name:'电脑'});console.log('ASK');const c=await new Promise(r=>process.stdin.once('data',d=>r(String(d).trim())));await qt.pairConfirm({...t,pairs:pa,name:'电脑',code:c});const b=await qt.send({...t,files:[process.argv[2]],from:'电脑',pairs:pa});console.log('B '+JSON.stringify(b));const s=await qt.start({name:'电脑',kind:'pc',dir:process.argv[4],udpPort:47995,ask:async()=>true,pairs:pa});console.log('PORT '+s.port)})().catch(e=>console.log('PORT ERR '+e.message))", js.path, src.path, File(r, "pp.json").path, pc.path).redirectErrorStream(true).start()
+        try { var a = ""; var b = ""; var port = 0; val rd = pr.inputStream.bufferedReader(); while (true) { val l = rd.readLine() ?: break; if (l.startsWith("A ")) a = l; if (l == "ASK") { pr.outputStream.write("$code\n".toByteArray()); pr.outputStream.flush() }; if (l.startsWith("B ")) b = l; if (l.startsWith("PORT")) { port = l.substring(5).toInt(); break } }
+            assertTrue(a, "needPair" in a); assertTrue(b, "\"ok\":true" in b); assertArrayEquals(src.readBytes(), File(recv, "合同 1.pdf").readBytes())
+            val back = com.dm.core.QuickTransfer.send("127.0.0.1", port, "手机", phone, listOf(com.dm.core.QuickTransfer.fileSource(f("照片.jpg", "y".repeat(300_000)))), null); assertTrue(back.ok); assertEquals(300_000L, File(pc, "照片.jpg").length())
+        } finally { pr.destroy(); q.stop() } }
 }

@@ -13,6 +13,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
@@ -30,18 +32,23 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.dm.filemanager.*
+import com.dm.filemanager.R
 import com.dm.filemanager.core.*
 import kotlinx.coroutines.*
 import java.io.File
 
 @Composable fun Images(vm: MainVM, s: Screen.Images) {
     val st = rememberPagerState(s.index) { s.files.size }; var zoomed by remember { mutableStateOf(false) }; val c = LocalContext.current; val f = s.files[st.currentPage]
-    Page(f.name, vm, { TextButton({ share(c, listOf(f), vm) }) { Text("分享") } }) {
-        HorizontalPager(st, Modifier.fillMaxSize().background(Color.Black), userScrollEnabled = !zoomed) { i ->
+    var bars by remember { mutableStateOf(true) }; var dlg by remember { mutableStateOf("") }; val scope = rememberCoroutineScope(); val strip = rememberLazyListState()
+    LaunchedEffect(st.currentPage) { strip.animateScrollToItem((st.currentPage - 2).coerceAtLeast(0)) }
+    if (dlg == "del") Ask("删除这张图片？", "会放进回收站，可以随时还原。", "删除", true, { dlg = "" }) { vm.trash(listOf(f)) { val rest = s.files - f; vm.stack.removeAt(vm.stack.lastIndex); if (rest.isNotEmpty()) vm.push(Screen.Images(rest, st.currentPage.coerceAtMost(rest.lastIndex))) } }
+    if (dlg == "info") Info(f) { dlg = "" }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        HorizontalPager(st, Modifier.fillMaxSize(), userScrollEnabled = !zoomed) { i ->
             var k by remember { mutableFloatStateOf(1f) }; var o by remember { mutableStateOf(Offset.Zero) }
             LaunchedEffect(st.currentPage) { if (st.currentPage != i) { k = 1f; o = Offset.Zero } else zoomed = k > 1f }
             Box(Modifier.fillMaxSize().clipToBounds()
-                .pointerInput(Unit) { detectTapGestures(onDoubleTap = { if (k > 1f) { k = 1f; o = Offset.Zero } else k = 2.5f; zoomed = k > 1f }) }
+                .pointerInput(Unit) { detectTapGestures(onTap = { bars = !bars }, onDoubleTap = { if (k > 1f) { k = 1f; o = Offset.Zero } else k = 2.5f; zoomed = k > 1f }) }
                 .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(false)
                     do { val e = awaitPointerEvent()
                         if (e.changes.count { it.pressed } > 1 || k > 1f) {
@@ -52,6 +59,14 @@ import java.io.File
                 AsyncImage(s.files[i], s.files[i].name, Modifier.fillMaxSize().graphicsLayer { scaleX = k; scaleY = k; translationX = o.x; translationY = o.y }, contentScale = ContentScale.Fit, onError = { bad = true })
                 if (bad) Text("这张图片打不开", Modifier.align(Alignment.Center), color = Color.White)
             }
+        }
+        if (bars) {
+            Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent))).statusBarsPadding().padding(4.dp, 6.dp, 16.dp, 22.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ vm.back() }) { Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = Color.White) }
+                Column(Modifier.weight(1f)) { Text(f.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis); Text("${st.currentPage + 1} / ${s.files.size}  ·  ${size(f.length())}", color = Color(0xCCFFFFFF), fontSize = 12.sp) } }
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))).navigationBarsPadding().padding(top = 24.dp, bottom = 6.dp)) {
+                if (s.files.size > 1) LazyRow(state = strip, contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) { items(s.files.size) { i -> Preview(s.files[i], Modifier.size(if (i == st.currentPage) 54.dp else 44.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(9.dp)).clickable { scope.launch { st.scrollToPage(i) } }, 20.dp) } }
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) { listOf("分享" to { share(c, listOf(f), vm) }, "快传" to { vm.quickFiles = listOf(f); vm.push(Screen.Quick) }, "详情" to { dlg = "info" }, "打开方式" to { openOther(c, f, vm) }, "删除" to { dlg = "del" }).forEach { (t, a) -> TextButton(a) { Text(t, color = if (t == "删除") Color(0xFFFF8A80) else Color.White) } } } }
         }
     }
 }
@@ -66,12 +81,12 @@ import java.io.File
     DisposableEffect(owner) { val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) p.pause() }; owner.lifecycle.addObserver(o); onDispose { owner.lifecycle.removeObserver(o) } }
     Page(f.name, vm) {
         if (err) Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) { Text("这种格式放不了"); TextButton({ openOther(c, f, vm) }) { Text("用其他应用打开") } }
-        else AndroidView({ PlayerView(it).apply { player = p; keepScreenOn = true; setBackgroundColor(android.graphics.Color.BLACK); if (Kind.of(f.name) == Kind.AUDIO) { controllerShowTimeoutMs = 0; controllerHideOnTouch = false; showController() } } }, Modifier.fillMaxSize())
+        else AndroidView({ PlayerView(it).apply { player = p; keepScreenOn = true; setBackgroundColor(android.graphics.Color.BLACK); artworkDisplayMode = PlayerView.ARTWORK_DISPLAY_MODE_FIT; if (Kind.of(f.name) == Kind.AUDIO) { defaultArtwork = c.getDrawable(R.drawable.ic_music); controllerShowTimeoutMs = 0; controllerHideOnTouch = false; showController() } } }, Modifier.fillMaxSize())
     }
 }
 
 @Composable fun TextPage(vm: MainVM, f: File) {
-    val limit = 1024 * 1024
+    val limit = 1024 * 1024; var fs by androidx.compose.runtime.saveable.rememberSaveable { mutableFloatStateOf(16f) }
     val r by scan(f) { f.inputStream().use { i -> val b = ByteArray(minOf(f.length(), limit.toLong()).toInt()); java.io.DataInputStream(i).readFully(b); Search.decode(b) } }
     val big = remember { f.length() > limit }; var v by remember { mutableStateOf<String?>(null) }; var saved by remember { mutableStateOf("") }; var leave by remember { mutableStateOf(false) }
     val t = r?.getOrNull(); LaunchedEffect(t) { if (t != null && v == null) { v = t.first; saved = t.first } }
@@ -81,10 +96,10 @@ import java.io.File
         // 先写到旁边的临时文件，成功后再换上，避免写到一半损坏原文件
         val tmp = FileOps.unique(f.parentFile!!, ".dm-save-${System.nanoTime()}")
         try { tmp.writeText(x, t!!.second); if (!tmp.renameTo(f)) throw java.io.IOException("保存失败") } finally { tmp.delete() } } }
-    Scaffold(topBar = { TopAppBar({ Text((if (dirty) "* " else "") + f.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 18.sp) }, navigationIcon = { TextButton({ if (dirty) leave = true else vm.back() }) { Text("返回") } }, actions = { if (!big) TextButton({ save() }, enabled = dirty) { Text("保存") } }) }) { p ->
+    Scaffold(topBar = { TopAppBar({ Text((if (dirty) "* " else "") + f.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 18.sp) }, navigationIcon = { TextButton({ if (dirty) leave = true else vm.back() }) { Text("返回") } }, actions = { TextButton({ fs = (fs - 2).coerceAtLeast(10f) }) { Text("A-") }; TextButton({ fs = (fs + 2).coerceAtMost(32f) }) { Text("A+") }; if (!big) TextButton({ save() }, enabled = dirty) { Text("保存") } }) }) { p ->
         Column(Modifier.padding(p).fillMaxSize().imePadding()) {
             if (big) Text("文件较大，只显示开头 1 MB，不能编辑", Modifier.padding(16.dp, 4.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
-            val style = TextStyle(MaterialTheme.colorScheme.onSurface, 15.sp, lineHeight = 23.sp)
+            val style = TextStyle(MaterialTheme.colorScheme.onSurface, fs.sp, lineHeight = (fs * 1.6f).sp)
             when { r?.isFailure == true -> Empty("无法打开"); v == null -> Wait("正在打开…")
                 big -> { val lines = remember(v) { v!!.lines() }; LazyColumn(Modifier.padding(horizontal = 16.dp)) { items(lines) { Text(it, style = style) } } }
                 else -> BasicTextField(v!!, { v = it }, Modifier.fillMaxSize().padding(16.dp, 8.dp), textStyle = style, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary)) }
@@ -133,7 +148,7 @@ private class Pdf(f: File) : java.io.Closeable {
                             if (sel.isNotEmpty()) pick() else if (e.dir) dir = e.path
                             else job("正在打开", { x: File -> openFile(c, x, vm) }) { p, k -> val d = File(c.cacheDir, "zip"); if (d.exists()) FileOps.purge(d); d.mkdirs(); Archives.extract(f, d, k, setOf(e.path), p); File(d, e.path) }
                         }.padding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) { val fake = File(n)
-                            if (e.dir) FileIcon(fake, true, 40.dp) else Box(Modifier.size(40.dp).background(Kind.of(n).color(), androidx.compose.foundation.shape.RoundedCornerShape(8.dp)), Alignment.Center) { Text(fake.extension.uppercase().take(4).ifEmpty { "文件" }, color = Color.White, fontSize = 10.sp) }
+                            FileIcon(fake, e.dir, 42.dp)
                             Column(Modifier.padding(start = 14.dp)) { Text(n, maxLines = 1, overflow = TextOverflow.Ellipsis); if (!e.dir && e.size >= 0) Text(size(e.size), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } } } } } } }
     }
     if (need != null) Input(if (need.wrong) "密码不对，再试一次" else "输入密码", label = "密码", password = true, onNo = {}, onCancel = { vm.back() }) { pw = it }

@@ -15,6 +15,11 @@ object Update {
     const val DM_REPO = "serven918/download-manager"
     const val PREFIX = "DM-files-"
     fun page(repo: String) = "https://github.com/$repo/tree/main/release"
+    /** 收哪个分支的更新 */
+    @Volatile var beta = false
+    private val branch get() = if (beta) "beta" else "main"
+    private const val GATE = "cab9504a4cfac1db3166c7434d0d46d2c9681069882b3346a60dabc08cde23a9"
+    fun gate(pin: String) = java.security.MessageDigest.getInstance("SHA-256").digest("dm-files:$pin".toByteArray()).joinToString("") { "%02x".format(it) } == GATE
     class Note(val version: String, val date: String, val items: List<String>)
     class Info(val latest: String, val newer: Boolean, val url: String, val notes: List<Note>)
 
@@ -24,10 +29,10 @@ object Update {
         try { if (c.responseCode != 200) throw IOException("网络错误 ${c.responseCode}"); return c.inputStream.bufferedReader().use { it.readText() } } finally { c.disconnect() }
     }
     /** 先走 API（没有缓存），次数用完再走 raw */
-    private fun file(path: String) = try { get("https://api.github.com/repos/$REPO/contents/$path?ref=main", "application/vnd.github.raw") } catch (e: IOException) { get("https://raw.githubusercontent.com/$REPO/main/$path", "*/*") }
+    private fun file(path: String) = try { get("https://api.github.com/repos/$REPO/contents/$path?ref=$branch", "application/vnd.github.raw") } catch (e: IOException) { get("https://raw.githubusercontent.com/$REPO/$branch/$path", "*/*") }
     fun check(now: String): Info {
         val v = JSONObject(file("version.json")).getString("version"); val newer = cmp(v, now) > 0
-        return Info(v, newer, "https://github.com/$REPO/raw/main/release/$PREFIX$v.apk", if (newer) runCatching { notes(file("CHANGELOG.md")).filter { cmp(it.version, now) > 0 } }.getOrDefault(emptyList()) else emptyList())
+        return Info(v, newer, "https://github.com/$REPO/raw/$branch/release/$PREFIX$v${if (beta) "-bate" else ""}.apk", if (newer) runCatching { notes(file("CHANGELOG.md")).filter { cmp(it.version, now) > 0 } }.getOrDefault(emptyList()) else emptyList())
     }
     /** 在 release 文件夹里找某个软件最新的安装包 */
     fun latest(repo: String, prefix: String, ext: String): String? = pick(get("https://api.github.com/repos/$repo/contents/release?ref=main", "application/vnd.github+json"), prefix, ext)?.let { "https://github.com/$repo/raw/main/release/$it" }

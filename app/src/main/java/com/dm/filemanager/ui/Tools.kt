@@ -11,9 +11,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -66,65 +68,105 @@ private class Query(val name: String, val kind: Kind?, val content: String)
             }
             when { busy -> Wait("正在查找…"); q == null -> {}; hits.isEmpty() -> Empty("没有找到")
                 else -> { Text("${hits.size} 项", Modifier.padding(16.dp, 6.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    LazyColumn { items(hits, key = { it.path }) { f -> FileRow(f, f in sel, false, true, { if (sel.isNotEmpty()) { if (!sel.remove(f)) sel += f } else if (f.isDirectory) vm.openDir(f) else openFile(c, f, vm, hits.toList()) }) { if (!sel.remove(f)) sel += f } } } } }
+                    if (s.kind == Kind.IMAGE || s.kind == Kind.VIDEO) PhotoWall(hits, sel, { f -> if (sel.isNotEmpty()) { if (!sel.remove(f)) sel += f } else openFile(c, f, vm, hits.toList()) }) { f -> if (!sel.remove(f)) sel += f }
+                    else LazyColumn { items(hits, key = { it.path }) { f -> FileRow(f, f in sel, false, true, { if (sel.isNotEmpty()) { if (!sel.remove(f)) sel += f } else if (f.isDirectory) vm.openDir(f) else openFile(c, f, vm, hits.toList()) }) { if (!sel.remove(f)) sel += f } } } } }
         }
     }
 }
 
 @Composable fun Duplicates(vm: MainVM) {
-    val r by scan(vm.version) { p -> Search.duplicates(vm.roots.map { it.second }, p) }; val sel = remember { mutableStateListOf<File>() }; var ask by remember { mutableStateOf(false) }
-    LaunchedEffect(r) { sel.clear() }
-    val groups = r?.getOrNull()
+    val r by scan(vm.version) { p -> Search.duplicates(vm.roots.map { it.second }, p) }; var sel by remember { mutableStateOf(emptySet<File>()) }; var ask by remember { mutableStateOf(false) }; val c = LocalContext.current
+    val groups = r?.getOrNull(); LaunchedEffect(groups) { if (groups != null) sel = sel.intersect(groups.flatten().toSet()) }
     // 每组至少留一份，防止全删
-    val whole = groups.orEmpty().any { g -> g.all { it in sel } }
-    Page("重复文件", vm, bottom = { if (sel.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.surfaceContainer) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(if (whole) "每组至少要留一份" else "已选 ${sel.size} 个，${size(sel.sumOf { it.length() })}", Modifier.weight(1f)); Button({ ask = true }, enabled = !whole) { Text("删除") } } } }) {
-        when { r == null -> Wait("正在比对文件内容，文件多时要等一会儿"); r!!.isFailure -> Empty(r!!.exceptionOrNull()?.message ?: "扫描失败"); groups!!.isEmpty() -> Empty("没有重复的文件")
-            else -> LazyColumn {
-                item { TextButton({ sel.clear(); groups.forEach { sel.addAll(it.drop(1)) } }, Modifier.padding(horizontal = 8.dp)) { Text("每组只留最早的一份") } }
-                groups.forEach { g -> item { Text("${g.size} 份相同，每份 ${size(g[0].length())}", Modifier.padding(16.dp, 12.dp, 16.dp, 2.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    items(g, key = { it.path }) { f -> FileRow(f, f in sel, false, true, { if (!sel.remove(f)) sel += f }) {} } } } }
+    val whole = groups.orEmpty().any { g -> g.all { it in sel } }; val bytes = remember(sel) { sel.sumOf { it.length() } }
+    fun t(f: File) { sel = if (f in sel) sel - f else sel + f }
+    Page("重复文件", vm, bottom = { if (sel.isNotEmpty()) DeleteBar(sel.size, bytes, if (whole) "每组至少要留一份" else null) { ask = true } }) {
+        when { r == null -> Wait("正在比对文件内容，文件多时要等一会儿"); groups == null -> Empty(r!!.exceptionOrNull()?.message ?: "扫描失败"); groups.isEmpty() -> Empty("没有重复的文件")
+            else -> LazyColumn(contentPadding = PaddingValues(12.dp, 0.dp, 12.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item { Column(Modifier.padding(horizontal = 8.dp)) { Text("内容完全一样的文件。点预览图放大看，点下面选要删的。", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FilledTonalButton({ sel = groups.flatMap { it.drop(1) }.toSet() }, Modifier.padding(top = 6.dp)) { Text("每组只留最早的一份") } } }
+                items(groups, key = { it[0].path }) { g -> Panel {
+                    Text("${g.size} 份相同，每份 ${size(g[0].length())}", Modifier.padding(18.dp, 14.dp, 18.dp, 8.dp), fontWeight = FontWeight.SemiBold)
+                    LazyRow(contentPadding = PaddingValues(14.dp, 0.dp, 14.dp, 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { items(g, key = { it.path }) { f -> val on = f in sel
+                        Column(Modifier.width(140.dp)) {
+                            Box(Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(16.dp)).clickable { openFile(c, f, vm) }.then(if (on) Modifier.border(3.dp, MaterialTheme.colorScheme.error, RoundedCornerShape(16.dp)) else Modifier)) { Preview(f, Modifier.fillMaxSize(), 48.dp, true) }
+                            Text(f.name, Modifier.padding(4.dp, 7.dp, 4.dp, 0.dp), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(pretty(f.parentFile!!) + "\n" + timeFmt.format(Date(f.lastModified())), Modifier.padding(horizontal = 4.dp), fontSize = 11.sp, lineHeight = 15.sp, maxLines = 3, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            FilterChip(on, { t(f) }, { Text(if (on) "要删除" else "保留") }, leadingIcon = if (on) { { Icon(IcCheck, null, Modifier.size(18.dp)) } } else null, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.error, selectedLabelColor = MaterialTheme.colorScheme.surface, selectedLeadingIconColor = MaterialTheme.colorScheme.surface))
+                        } } } } } } }
     }
-    if (ask) Ask("删除 ${sel.size} 个重复文件？", "会放进回收站。清空回收站后才会腾出空间。", "删除", true, { ask = false }) { vm.trash(sel.toList()) }
+    if (ask) Erase(vm, sel.toList(), bytes, close = { ask = false }) { sel = emptySet() }
 }
 
 @Composable fun Space(vm: MainVM) {
-    var root by remember { mutableStateOf(vm.roots[0].second) }; val c = LocalContext.current; val sel = remember { mutableStateListOf<File>() }
-    val r by scan(root, vm.version) { p -> Search.space(root, p) }
-    Page(if (sel.isEmpty()) "空间分析" else "已选 ${sel.size} 项", vm, bottom = { if (sel.isNotEmpty()) Actions(vm, sel, null, null) { sel.clear() } }) {
-        val s = r?.getOrNull()
+    var root by remember { mutableStateOf(vm.roots[0].second) }; val c = LocalContext.current; var sel by remember { mutableStateOf(emptySet<File>()) }; var ask by remember { mutableStateOf(false) }
+    val r by scan(root, vm.version) { p -> Search.space(root, p) }; val s = r?.getOrNull(); LaunchedEffect(s) { if (s != null) sel = sel.intersect(s.big.toSet()) }
+    val bytes = remember(sel) { sel.sumOf { it.length() } }; fun t(f: File) { sel = if (f in sel) sel - f else sel + f }
+    Page("空间分析", vm, bottom = { if (sel.isNotEmpty()) DeleteBar(sel.size, bytes) { ask = true } }) {
         when { r == null -> Wait("正在统计…"); s == null -> Empty("扫描失败")
-            else -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                if (vm.roots.size > 1) item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { vm.roots.forEach { (n, d) -> FilterChip(d == root, { root = d }, { Text(n) }) } } }
-                val kinds = s.kinds.toList().sortedByDescending { it.second }; val total = kinds.sumOf { it.second }.coerceAtLeast(1)
-                item { Column(Modifier.padding(16.dp, 8.dp)) { Text(size(total), fontSize = 30.sp, fontWeight = FontWeight.Bold); Text("你的文件一共占用，不含应用和系统", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(Modifier.padding(top = 14.dp).fillMaxWidth().height(14.dp)) { kinds.filter { it.second * 100 >= total }.forEach { (k, n) -> Box(Modifier.weight(n.toFloat()).fillMaxHeight().padding(end = 2.dp).background(k.color(), RoundedCornerShape(3.dp))) } } } }
-                items(kinds) { (k, n) -> Row(Modifier.padding(16.dp, 5.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(10.dp).background(k.color(), RoundedCornerShape(3.dp))); Text(k.label, Modifier.weight(1f).padding(start = 10.dp)); Text(size(n)) } }
-                item { Text("最大的文件夹", Modifier.padding(16.dp, 18.dp, 16.dp, 6.dp), fontWeight = FontWeight.SemiBold) }
-                items(s.folders.take(10)) { (d, n) -> Row(Modifier.fillMaxWidth().clickable { vm.openDir(d) }.padding(16.dp, 9.dp)) { Text(d.name, Modifier.weight(1f), maxLines = 1); Text(size(n), color = MaterialTheme.colorScheme.onSurfaceVariant) } }
-                item { Text("最大的文件", Modifier.padding(16.dp, 18.dp, 16.dp, 6.dp), fontWeight = FontWeight.SemiBold) }
-                items(s.big, key = { it.path }) { f -> FileRow(f, f in sel, false, true, { if (sel.isNotEmpty()) { if (!sel.remove(f)) sel += f } else openFile(c, f, vm) }) { if (!sel.remove(f)) sel += f } }
+            else -> LazyColumn(contentPadding = PaddingValues(12.dp, 0.dp, 12.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (vm.roots.size > 1) item { Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { vm.roots.forEach { (n, d) -> FilterChip(d == root, { root = d }, { Text(n) }) } } }
+                val kinds = s.kinds.toList().filter { it.second > 0 }.sortedByDescending { it.second }; val total = kinds.sumOf { it.second }.coerceAtLeast(1)
+                item { Panel { Column(Modifier.padding(20.dp, 18.dp, 20.dp, 8.dp)) { Text(size(total), fontSize = 32.sp, fontWeight = FontWeight.Bold); Text("你的文件一共占用，不含应用和系统", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.padding(top = 16.dp).fillMaxWidth().height(16.dp).clip(RoundedCornerShape(8.dp))) { kinds.filter { it.second * 100 >= total }.forEach { (k, n) -> Box(Modifier.weight(n.toFloat()).fillMaxHeight().padding(end = 2.dp).background(k.color())) } } }
+                    kinds.forEach { (k, n) -> Row(Modifier.fillMaxWidth().then(if (k != Kind.OTHER) Modifier.clickable { vm.push(Screen.Find(k, null)) } else Modifier).padding(20.dp, 9.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(11.dp).background(k.color(), RoundedCornerShape(4.dp))); Text(k.label, Modifier.weight(1f).padding(start = 12.dp)); Text(size(n), color = MaterialTheme.colorScheme.onSurfaceVariant); Text(if (k != Kind.OTHER) "  ›" else "   ", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+                    Spacer(Modifier.height(8.dp)) } }
+                item { Column { Head("最大的文件夹"); Panel { s.folders.take(8).forEach { (d, n) -> Row(Modifier.fillMaxWidth().clickable { vm.openDir(d) }.padding(16.dp, 9.dp), verticalAlignment = Alignment.CenterVertically) { FileIcon(d, true, 34.dp); Text(d.name, Modifier.weight(1f).padding(horizontal = 14.dp), maxLines = 1); Text(size(n), color = MaterialTheme.colorScheme.onSurfaceVariant); Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant) } } } } }
+                item { Column { Head("最大的文件（勾选后可以删除）"); Panel { s.big.forEach { f -> FileRow(f, f in sel, false, true, { openFile(c, f, vm, s.big) }, { t(f) }) { t(f) } } } } }
             } }
     }
+    if (ask) Erase(vm, sel.toList(), bytes, close = { ask = false }) { sel = emptySet() }
 }
 
-@Composable fun JunkPage(vm: MainVM) {
-    val r by scan(vm.version) { p -> Search.junk(vm.roots.map { it.second }, p) }; val on = remember { mutableStateListOf<String>() }; var ask by remember { mutableStateOf(false) }; var open by remember { mutableStateOf("") }
-    val l = r?.getOrNull(); LaunchedEffect(l) { on.clear(); l?.filter { it.safe }?.forEach { on += it.label } }
-    val pick = l.orEmpty().filter { it.label in on }
-    Page("垃圾清理", vm, bottom = { if (pick.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.surfaceContainer) { Button({ ask = true }, Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp, 10.dp)) { Text("清理 ${size(pick.sumOf { it.bytes })}") } } }) {
-        when { l == null -> if (r == null) Wait("正在扫描…") else Empty("扫描失败"); l.isEmpty() -> Empty("很干净，没有需要清理的")
-            else -> LazyColumn { l.forEach { j ->
-                item(j.label) { Row(Modifier.fillMaxWidth().clickable { open = if (open == j.label) "" else j.label }.padding(8.dp, 8.dp, 16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) { Checkbox(j.label in on, { if (!on.remove(j.label)) on += j.label })
-                    Column(Modifier.weight(1f)) { Text("${j.label}（${j.files.size}）"); Text(j.note + "，点开可查看", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Text(size(j.bytes)) } }
-                if (open == j.label) items(j.files.take(200)) { Text(pretty(it), Modifier.padding(60.dp, 3.dp, 16.dp, 3.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            } } }
+/** 分组勾选删除：垃圾清理、应用文件夹、应用残留共用 */
+@Composable fun Groups(vm: MainVM, title: String, r: Result<List<Search.Junk>>?, wait: String, empty: String, top: @Composable () -> Unit = {}) {
+    val c = LocalContext.current; val l = r?.getOrNull(); var sel by remember { mutableStateOf(emptySet<File>()) }; var open by remember { mutableStateOf(emptySet<String>()) }; var ask by remember { mutableStateOf(false) }
+    LaunchedEffect(l) { if (l != null) sel = l.filter { it.safe }.flatMap { it.files }.toSet() }
+    val bytes = remember(sel, l) { l.orEmpty().sumOf { j -> j.files.sumOf { if (it in sel) j.size(it) else 0L } } }
+    Page(title, vm, bottom = { if (sel.isNotEmpty() && l != null) DeleteBar(sel.size, bytes) { ask = true } }) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp, 0.dp, 12.dp, 24.dp)) {
+            item { top() }
+            if (r == null) item { Box(Modifier.fillMaxWidth().height(260.dp)) { Wait(wait) } } else if (l == null) item { Box(Modifier.height(200.dp)) { Empty(r.exceptionOrNull()?.message ?: "扫描失败") } } else if (l.isEmpty()) item { Box(Modifier.height(200.dp)) { Empty(empty) } }
+            l.orEmpty().forEach { j -> val n = j.files.count { it in sel }; val exp = j.label in open
+                item(j.label) { Panel(Modifier.padding(top = 12.dp)) { Row(Modifier.fillMaxWidth().clickable { open = if (exp) open - j.label else open + j.label }.padding(6.dp, 10.dp, 18.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TriStateCheckbox(if (n == 0) androidx.compose.ui.state.ToggleableState.Off else if (n == j.files.size) androidx.compose.ui.state.ToggleableState.On else androidx.compose.ui.state.ToggleableState.Indeterminate, { sel = if (n == j.files.size) sel - j.files.toSet() else sel + j.files })
+                    Column(Modifier.weight(1f)) { Row(verticalAlignment = Alignment.CenterVertically) { Text("${j.label}（${j.files.size}）", fontWeight = FontWeight.SemiBold)
+                        Text(if (j.safe) "可以删" else "先看看", Modifier.padding(start = 8.dp).background(if (j.safe) MaterialTheme.colorScheme.secondaryContainer else Color(0x33E0A11B), RoundedCornerShape(8.dp)).padding(7.dp, 1.dp), fontSize = 11.sp) }
+                        Text(j.note, fontSize = 12.5.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(if (exp) "收起" else "点开查看", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.primary) }
+                    Text(size(j.bytes), Modifier.padding(start = 8.dp)) } } }
+                if (exp) items(j.files.take(500), key = { j.label + it.path }) { f -> fun t() { sel = if (f in sel) sel - f else sel + f }
+                    FileRow(f, f in sel, false, true, { if (f.isDirectory) vm.openDir(f) else openFile(c, f, vm, j.files) }, ::t, j.size(f), ::t) }
+            }
+        }
     }
-    if (ask) Ask("彻底删除这些文件？", pick.joinToString("、") { "${it.label} ${it.files.size} 项" } + "。\n会直接删除来腾出空间，不进回收站，无法还原。", "删除", true, { ask = false }) {
-        vm.run("正在清理", done = { n: Int -> vm.message = "已清理 $n 项" }) { p -> var n = 0
-            // 空文件夹再确认一次仍然是空的（File.delete 不会删除非空文件夹）
-            pick.forEach { j -> j.files.forEach { p.say(it.name); if (it.delete()) n++ } }; n } }
+    if (ask) Erase(vm, sel.toList(), bytes, l.orEmpty().filter { it.emptyOnly }.flatMap { it.files }.toSet(), { ask = false })
 }
+@Composable fun JunkPage(vm: MainVM) { val r by scan(vm.version) { p -> Search.junk(vm.roots.map { it.second }, p) }; Groups(vm, "垃圾清理", r, "正在扫描…", "很干净，没有需要清理的") }
+
+@Composable fun ResiduePage(vm: MainVM) { val c = LocalContext.current
+    val r by scan(vm.version) { p -> AppFiles.residue(vm.roots.map { it.second }, installed(c), c.packageName, p) }
+    Groups(vm, "应用残留", r, "正在对照已安装的应用…", "没有发现残留") { if (Build.VERSION.SDK_INT >= 30) Text("安卓 11 以后，系统不让普通软件查看 Android/data，那里的残留通常会在卸载时由系统自动清掉。", Modifier.padding(horizontal = 10.dp), fontSize = 12.5.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+/** 已安装的应用，包含停用的和被系统归档的 */
+private fun installed(c: android.content.Context): Set<String> { val pm = c.packageManager
+    val l = if (Build.VERSION.SDK_INT >= 35) pm.getInstalledPackages(android.content.pm.PackageManager.PackageInfoFlags.of(android.content.pm.PackageManager.MATCH_ARCHIVED_PACKAGES or android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES.toLong())) else @Suppress("DEPRECATION") pm.getInstalledPackages(android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES)
+    return l.map { it.packageName }.toSet() }
+
+@Composable fun AppDirsPage(vm: MainVM) { val c = LocalContext.current; var q by remember { mutableStateOf("") }
+    val r by scan(vm.version) { val pm = c.packageManager; pm.getInstalledApplications(0).filter { (it.flags and ApplicationInfo.FLAG_SYSTEM == 0 || pm.getLaunchIntentForPackage(it.packageName) != null) }.map { a ->
+        val n = a.loadLabel(pm).toString(); AppRow(a.packageName, n, a, AppFiles.folders(vm.roots.map { it.second }, a.packageName, n).size.toLong(), runCatching { a.loadIcon(pm).toBitmap(96, 96).asImageBitmap() }.getOrNull()) }.sortedWith(compareByDescending<AppRow> { it.bytes > 0 }.thenBy(java.text.Collator.getInstance(java.util.Locale.CHINA)) { it.name }) }
+    val l = r?.getOrNull(); Page("应用文件夹", vm) { if (r == null) Wait("正在读取应用…") else if (l == null) Empty("读取失败") else Column { SearchBox(q, "查找应用") { q = it }
+        LazyColumn(contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 24.dp)) { items(l.filter { it.name.contains(q, true) }, key = { it.pkg }) { a -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { vm.push(Screen.AppDir(a.pkg, a.name)) }.padding(10.dp, 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            a.icon?.let { Image(it, null, Modifier.size(46.dp)) }; Column(Modifier.weight(1f).padding(horizontal = 14.dp)) { Text(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(if (a.bytes > 0) "${a.bytes} 个文件夹" else "没有能打开的文件夹", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } } } } } }
+@Composable fun AppDirPage(vm: MainVM, s: Screen.AppDir) { val c = LocalContext.current
+    val dirs by scan(vm.version, s.pkg) { p -> AppFiles.folders(vm.roots.map { it.second }, s.pkg, s.name).map { d -> var n = 0L; Search.walk(d, p) { n += it.length() }; d to n } }
+    val l = dirs?.getOrNull(); val r by scan(l) { p -> l?.let { AppFiles.suggest(it.map { x -> x.first }, p) } ?: emptyList() }
+    val shut = Build.VERSION.SDK_INT >= 30 && l.orEmpty().none { "/Android/data/" in it.first.path }
+    Groups(vm, s.name, if (l == null) null else r, "正在找可以删除的文件…", if (l.isNullOrEmpty()) "这个应用没有能打开的文件夹" else "没有找到建议删除的文件，可以点上面的文件夹自己看") {
+        if (!l.isNullOrEmpty()) Panel { l.forEach { (d, n) -> Row(Modifier.fillMaxWidth().clickable { vm.openDir(d) }.padding(16.dp, 9.dp), verticalAlignment = Alignment.CenterVertically) { FileIcon(d, true, 38.dp); Column(Modifier.weight(1f).padding(horizontal = 14.dp)) { Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(pretty(d.parentFile!!), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Text(size(n) + "  ›", color = MaterialTheme.colorScheme.onSurfaceVariant) } } }
+        if (shut) Panel(Modifier.padding(top = if (l.isNullOrEmpty()) 0.dp else 12.dp)) { Column(Modifier.padding(18.dp, 14.dp)) { Text("缓存在系统里清", fontWeight = FontWeight.SemiBold); Text("安卓 11 以后，系统不让普通软件打开应用的 Android/data 文件夹。点下面的按钮，再点“存储”→“清除缓存”，效果一样。不要点“清除数据”，那会删掉登录和聊天记录。", Modifier.padding(vertical = 6.dp), fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FilledTonalButton({ c.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${s.pkg}"))) }) { Text("去系统里清缓存") } } } } }
+@Composable fun SearchBox(q: String, hint: String, set: (String) -> Unit) = TextField(q, set, Modifier.fillMaxWidth().padding(horizontal = 14.dp), placeholder = { Text(hint) }, leadingIcon = { Icon(androidx.compose.material.icons.Icons.Default.Search, null) }, singleLine = true, shape = RoundedCornerShape(28.dp),
+    colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest))
 
 @Composable fun TrashPage(vm: MainVM) {
     val r by scan(vm.version) { Trash.list() }; var one by remember { mutableStateOf<Trash.Item?>(null) }; var all by remember { mutableStateOf(false) }
@@ -148,12 +190,12 @@ private class AppRow(val pkg: String, val name: String, val info: ApplicationInf
             AppRow(a.packageName, a.loadLabel(pm).toString(), a, apks(a).sumOf { it.length() }, runCatching { a.loadIcon(pm).toBitmap(96, 96).asImageBitmap() }.getOrNull()) }.sortedByDescending { it.bytes } }
     val l = r?.getOrNull()
     Page("应用管理", vm) { if (r == null) Wait("正在读取…") else if (l == null) Empty("读取失败") else Column {
-        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("查找应用") }, singleLine = true)
-        Text("“备份”会把安装包存到 DM备份 文件夹，不包含应用里的数据和聊天记录。", Modifier.padding(16.dp, 8.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SearchBox(q, "查找应用") { q = it }
+        Text("“提取APK”会把安装包存到 DM备份 文件夹，可以分享或以后重装；不包含应用里的数据和聊天记录。", Modifier.padding(16.dp, 8.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         LazyColumn { items(l.filter { it.name.contains(q, true) || it.pkg.contains(q, true) }, key = { it.pkg }) { a -> Row(Modifier.padding(16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
             a.icon?.let { Image(it, null, Modifier.size(42.dp)) }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(size(a.bytes), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            TextButton({ vm.run("正在备份", done = { f: File -> vm.message = "已保存到 DM备份/${f.name}" }) { p -> backup(a.info, a.name, vm.roots[0].second, p) } }) { Text("备份") }
+            TextButton({ vm.run("正在提取APK", done = { f: File -> vm.message = "已保存到 DM备份/${f.name}" }) { p -> backup(a.info, a.name, vm.roots[0].second, p) } }) { Text("提取APK") }
             TextButton({ @Suppress("DEPRECATION") c.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${a.pkg}"))) }) { Text("卸载", color = MaterialTheme.colorScheme.error) } } } }
     } }
 }
