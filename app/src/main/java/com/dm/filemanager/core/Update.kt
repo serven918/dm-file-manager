@@ -1,0 +1,55 @@
+package com.dm.filemanager.core
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.*
+
+/** 检查更新、我的软件：都从 GitHub 读公开信息，不带任何个人信息 */
+object Update {
+    const val REPO = "serven918/dm-file-manager"
+    const val DM_REPO = "serven918/download-manager"
+    const val PREFIX = "DM-files-"
+    fun page(repo: String) = "https://github.com/$repo/tree/main/release"
+    class Note(val version: String, val date: String, val items: List<String>)
+    class Info(val latest: String, val newer: Boolean, val url: String, val notes: List<Note>)
+
+    private fun get(u: String, accept: String): String {
+        val c = URL(u).openConnection() as HttpURLConnection
+        c.connectTimeout = 10000; c.readTimeout = 10000; c.setRequestProperty("Accept", accept); c.setRequestProperty("Cache-Control", "no-cache")
+        try { if (c.responseCode != 200) throw IOException("网络错误 ${c.responseCode}"); return c.inputStream.bufferedReader().use { it.readText() } } finally { c.disconnect() }
+    }
+    /** 先走 API（没有缓存），次数用完再走 raw */
+    private fun file(path: String) = try { get("https://api.github.com/repos/$REPO/contents/$path?ref=main", "application/vnd.github.raw") } catch (e: IOException) { get("https://raw.githubusercontent.com/$REPO/main/$path", "*/*") }
+    fun check(now: String): Info {
+        val v = JSONObject(file("version.json")).getString("version"); val newer = cmp(v, now) > 0
+        return Info(v, newer, "https://github.com/$REPO/raw/main/release/$PREFIX$v.apk", if (newer) runCatching { notes(file("CHANGELOG.md")).filter { cmp(it.version, now) > 0 } }.getOrDefault(emptyList()) else emptyList())
+    }
+    /** 在 release 文件夹里找某个软件最新的安装包 */
+    fun latest(repo: String, prefix: String, ext: String): String? = pick(get("https://api.github.com/repos/$repo/contents/release?ref=main", "application/vnd.github+json"), prefix, ext)?.let { "https://github.com/$repo/raw/main/release/$it" }
+    fun pick(json: String, prefix: String, ext: String): String? {
+        val re = Regex("^" + Regex.escape(prefix) + "(\\d+\\.\\d+\\.\\d+)\\." + ext + "$"); val a = JSONArray(json)
+        return List(a.length()) { a.getJSONObject(it).getString("name") }.mapNotNull { n -> re.find(n)?.let { it.groupValues[1] to n } }.maxWithOrNull { x, y -> cmp(x.first, y.first) }?.second
+    }
+    fun cmp(a: String, b: String): Int { val x = a.split('.').map { it.toIntOrNull() ?: 0 }; val y = b.split('.').map { it.toIntOrNull() ?: 0 }
+        for (i in 0..2) { val d = x.getOrElse(i) { 0 }.compareTo(y.getOrElse(i) { 0 }); if (d != 0) return d }; return 0 }
+    fun notes(t: String) = t.split(Regex("(?m)^## ")).drop(1).mapNotNull { b -> val l = b.lines(); Regex("^(\\d+\\.\\d+\\.\\d+)[（(](.*)[）)]").find(l[0])?.let { m -> Note(m.groupValues[1], m.groupValues[2], l.filter { it.startsWith("- ") }.map { it.drop(2) }) } }
+}
+
+/** 只存在手机里的运行记录；用户自己点“导出”才会发出去 */
+object Log {
+    private var f: File? = null
+    fun start(dir: File) {
+        f = File(dir, "dm-log.txt")
+        val old = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e -> add("软件闪退", e); old?.uncaughtException(t, e) }
+    }
+    @Synchronized fun add(what: String, e: Throwable) { runCatching {
+        val x = f ?: return; if (x.length() > 300_000) x.writeText(x.readText().takeLast(100_000))
+        x.appendText(SimpleDateFormat("MM-dd HH:mm:ss", Locale.CHINA).format(Date()) + " $what\n" + e.stackTraceToString().take(3000) + "\n") } }
+    fun text() = f?.takeIf { it.exists() }?.readText().orEmpty()
+}

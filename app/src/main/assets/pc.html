@@ -1,0 +1,58 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DM文件管理器</title>
+<style>
+:root{--bg:#f4f6f3;--card:#fff;--ink:#17201c;--mute:#5d6a64;--line:#dde3de;--pri:#0e5a47;--on:#fff;--sel:#dcebe4;--red:#b3261e;--gold:#d99a22}
+@media(prefers-color-scheme:dark){:root{--bg:#101412;--card:#1a201d;--ink:#e6ebe7;--mute:#9caaa3;--line:#2d3632;--pri:#7fd0b5;--on:#06281e;--sel:#23423a;--red:#ffb4ab;--gold:#f2b84b}}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,"Microsoft YaHei","PingFang SC",sans-serif}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 14px;cursor:pointer}button:hover{border-color:var(--pri)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--pri);outline-offset:2px}button.p{background:var(--pri);color:var(--on);border-color:var(--pri)}button.d{color:var(--red)}button:disabled{opacity:.4;cursor:default}
+input[type=text]{font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+#login{max-width:340px;margin:16vh auto 0;padding:0 16px}#login h1{font-size:24px;margin:0 0 6px}#login p{color:var(--mute);margin:0 0 18px}#login input{width:100%;font-size:26px;letter-spacing:.3em;text-align:center;margin-bottom:12px}#login button{width:100%;padding:11px}
+#app{max-width:1080px;margin:0 auto;padding:18px 20px 90px}header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}header h1{font-size:18px;margin:0 auto 0 0}
+#crumb{display:flex;flex-wrap:wrap;gap:2px;align-items:center;margin:6px 0 12px}#crumb button{border:0;background:none;padding:4px 7px;color:var(--pri)}#crumb i{color:var(--mute);font-style:normal}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}.bar span{color:var(--mute);margin-left:auto}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);table-layout:fixed}th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+th{font-weight:500;color:var(--mute);font-size:13px}tr.s td{background:var(--sel)}td.n{cursor:pointer}td.n b{font-weight:500}.f{color:var(--gold);margin-right:8px}.c{width:44px;text-overflow:clip}.z{width:110px;font-variant-numeric:tabular-nums}.t{width:190px;font-variant-numeric:tabular-nums}
+.empty{padding:50px;text-align:center;color:var(--mute)}#msg{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:8px;max-width:90vw}
+#app.drag{outline:3px dashed var(--pri);outline-offset:-6px}@media(max-width:640px){.t{display:none}.z{width:86px}}
+</style></head><body>
+<form id="login"><h1>DM文件管理器</h1><p>输入手机屏幕上显示的 6 位密码</p><input type="text" id="pin" inputmode="numeric" maxlength="6" autocomplete="off" aria-label="密码" autofocus><button class="p">连接手机</button></form>
+<div id="app" hidden><header><h1>DM文件管理器</h1><span id="roots"></span><button id="btrash">回收站</button></header>
+<nav id="crumb"></nav><div class="bar" id="bar"><button class="p" id="bup">上传文件</button><button id="bnew">新建文件夹</button><button id="bdl">下载</button><button id="bren">重命名</button><button id="bdel" class="d">删除</button><span id="info"></span></div>
+<table><thead id="th"></thead><tbody id="tb"></tbody></table><div class="empty" id="empty" hidden></div><input type="file" id="up" multiple hidden></div>
+<div id="msg" role="status" hidden></div>
+<script>
+const $=i=>document.getElementById(i),sel=new Set();let cur='',roots=[],files=[],trash=false,tm;
+const say=(m,keep)=>{$('msg').textContent=m;$('msg').hidden=false;clearTimeout(tm);if(!keep)tm=setTimeout(()=>$('msg').hidden=true,3500)};
+const sz=b=>{if(b<1024)return b+' B';let i=-1;while(b>=1024&&i<3){b/=1024;i++}return b.toFixed(b>=100?0:1)+' '+['KB','MB','GB','TB'][i]};
+const el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+async function api(u,data){let r;try{r=await fetch(u,data===undefined?{}:{method:'POST',headers:{'X-DM':'1'},body:JSON.stringify(data)})}catch(e){throw Error('连不上手机，请确认手机上的“电脑连接”还开着')}
+ const j=await r.json();if(r.status==401&&u!='/api/login'){$('app').hidden=true;$('login').hidden=false}if(!r.ok)throw Error(j.error);return j}
+const run=f=>async(...a)=>{try{await f(...a)}catch(e){say(e.message)}};
+async function boot(){const j=await api('/api/roots');roots=j.roots;$('login').hidden=true;$('app').hidden=false;$('roots').replaceChildren(...roots.map(r=>el('button',{textContent:r.name+'（剩 '+sz(r.free)+'）',onclick:run(()=>go(r.path))})),' ');await go(cur||roots[0].path)}
+$('login').onsubmit=e=>{e.preventDefault();run(async()=>{await api('/api/login',{pin:$('pin').value.trim()});$('pin').value='';await boot()})()};
+async function go(p){const j=await api('/api/list?path='+encodeURIComponent(p));if(p!=cur)sel.clear();cur=j.path;files=j.files;trash=false;for(const s of [...sel])if(!files.some(f=>f.path==s))sel.delete(s);draw()}
+function draw(){$('bar').hidden=trash;const r=roots.find(r=>cur==r.path||cur.startsWith(r.path+'/'))||roots[0],c=$('crumb');c.replaceChildren();
+ if(trash)c.append(el('button',{textContent:'返回文件',onclick:run(()=>go(cur))}),el('i',{textContent:'› 回收站'}));
+ else{let p=r.path;c.append(el('button',{textContent:r.name,onclick:run(()=>go(r.path))}));cur.slice(r.path.length).split('/').filter(Boolean).forEach(x=>{p+='/'+x;const q=p;c.append(el('i',{textContent:'›'}),el('button',{textContent:x,onclick:run(()=>go(q))}))})}
+ const all=el('input',{type:'checkbox',ariaLabel:'全选',checked:files.length>0&&sel.size==files.length,onchange:()=>{if(sel.size==files.length)sel.clear();else files.forEach(f=>sel.add(f.path));draw()}});
+ $('th').replaceChildren(el('tr',{},el('th',{className:'c'},trash?'':all),el('th',{textContent:'名称'}),el('th',{className:'z',textContent:trash?'':'大小'}),el('th',{className:'t',textContent:trash?'删除时间':'修改时间'})));
+ $('tb').replaceChildren(...files.map(f=>{const d=new Date(f.time).toLocaleString('zh-CN',{hour12:false});
+  if(trash)return el('tr',{},el('td'),el('td',{title:f.from+'/'+f.name},f.name+'　',el('small',{textContent:f.from})),el('td',{},el('button',{textContent:'还原',onclick:run(async()=>{await api('/api/restore',{id:f.id});say('已还原');await openTrash()})})),el('td',{className:'t',textContent:d}));
+  const k=el('input',{type:'checkbox',checked:sel.has(f.path),ariaLabel:'选择 '+f.name,onchange:()=>{sel.has(f.path)?sel.delete(f.path):sel.add(f.path);draw()}});
+  return el('tr',{className:sel.has(f.path)?'s':''},el('td',{className:'c'},k),el('td',{className:'n',title:f.name,onclick:run(async()=>{if(f.dir)await go(f.path);else k.click()})},el('span',{className:'f',textContent:f.dir?'■':'·'}),f.dir?el('b',{textContent:f.name}):f.name),el('td',{className:'z',textContent:f.dir?'':sz(f.size)}),el('td',{className:'t',textContent:d}))}));
+ $('empty').hidden=files.length>0;$('empty').textContent=trash?'回收站是空的':'这个文件夹是空的，可以把电脑里的文件拖进来';
+ $('info').textContent=sel.size?'已选 '+sel.size+' 项':files.length+' 项';$('bdl').disabled=$('bdel').disabled=!sel.size;$('bren').disabled=sel.size!=1}
+async function openTrash(){files=(await api('/api/trash')).items;trash=true;sel.clear();draw()}
+$('btrash').onclick=run(openTrash);
+$('bnew').onclick=run(async()=>{const n=prompt('文件夹名称');if(n){await api('/api/mkdir',{dir:cur,name:n.trim()});await go(cur)}});
+$('bren').onclick=run(async()=>{const p=[...sel][0],o=p.split('/').pop(),n=prompt('新名称',o);if(n&&n!=o){await api('/api/rename',{path:p,name:n.trim()});sel.clear();await go(cur)}});
+$('bdel').onclick=run(async()=>{if(!confirm('删除选中的 '+sel.size+' 项？\n会放进手机的回收站，可以还原。'))return;const j=await api('/api/delete',{paths:[...sel]});sel.clear();await go(cur);say(j.errors.length?'删除了 '+j.done+' 项，失败：'+j.errors[0]:'已把 '+j.done+' 项放进回收站')});
+$('bdl').onclick=()=>{const l=[...sel],one=l.length==1&&!files.find(f=>f.path==l[0]).dir,a=el('a',{href:(one?'/file?':'/zip?')+l.map(p=>'path='+encodeURIComponent(p)).join('&'),download:''});document.body.append(a);a.click();a.remove()};
+$('bup').onclick=()=>$('up').click();$('up').onchange=()=>{send([...$('up').files]);$('up').value=''};
+const send=run(async l=>{const dir=cur;let n=0;for(const f of l){await new Promise((ok,no)=>{const x=new XMLHttpRequest();x.open('POST','/api/upload?dir='+encodeURIComponent(dir)+'&name='+encodeURIComponent(f.name));x.setRequestHeader('X-DM','1');
+ x.upload.onprogress=e=>say('正在上传 '+(n+1)+'/'+l.length+'：'+f.name+'　'+Math.round(e.loaded/e.total*100)+'%',1);x.onload=()=>{if(x.status==200)ok();else{let m='上传失败：'+f.name;try{m=JSON.parse(x.responseText).error}catch(e){}no(Error(m))}};x.onerror=()=>no(Error('上传中断：'+f.name));x.send(f)});n++}
+ if(n){say('已上传 '+n+' 个文件');if(cur==dir&&!trash)await go(cur)}});
+const A=$('app');A.ondragover=e=>{e.preventDefault();A.classList.add('drag')};A.ondragleave=e=>{if(!A.contains(e.relatedTarget))A.classList.remove('drag')};
+A.ondrop=e=>{e.preventDefault();A.classList.remove('drag');const l=[...e.dataTransfer.items].filter(i=>i.kind=='file'),ok=l.filter(i=>!i.webkitGetAsEntry()?.isDirectory).map(i=>i.getAsFile());if(ok.length<l.length)say('文件夹不能直接拖入，请先压缩成一个文件');if(ok.length)send(ok)};
+boot().catch(()=>{});
+</script></body></html>

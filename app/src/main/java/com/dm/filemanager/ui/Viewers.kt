@@ -1,0 +1,141 @@
+package com.dm.filemanager.ui
+
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.pager.*
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
+import com.dm.filemanager.*
+import com.dm.filemanager.core.*
+import kotlinx.coroutines.*
+import java.io.File
+
+@Composable fun Images(vm: MainVM, s: Screen.Images) {
+    val st = rememberPagerState(s.index) { s.files.size }; var zoomed by remember { mutableStateOf(false) }; val c = LocalContext.current; val f = s.files[st.currentPage]
+    Page(f.name, vm, { TextButton({ share(c, listOf(f), vm) }) { Text("分享") } }) {
+        HorizontalPager(st, Modifier.fillMaxSize().background(Color.Black), userScrollEnabled = !zoomed) { i ->
+            var k by remember { mutableFloatStateOf(1f) }; var o by remember { mutableStateOf(Offset.Zero) }
+            LaunchedEffect(st.currentPage) { if (st.currentPage != i) { k = 1f; o = Offset.Zero } else zoomed = k > 1f }
+            Box(Modifier.fillMaxSize().clipToBounds()
+                .pointerInput(Unit) { detectTapGestures(onDoubleTap = { if (k > 1f) { k = 1f; o = Offset.Zero } else k = 2.5f; zoomed = k > 1f }) }
+                .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(false)
+                    do { val e = awaitPointerEvent()
+                        if (e.changes.count { it.pressed } > 1 || k > 1f) {
+                            k = (k * e.calculateZoom()).coerceIn(1f, 8f); val m = Offset(size.width * (k - 1) / 2, size.height * (k - 1) / 2); val n = o + e.calculatePan()
+                            o = Offset(n.x.coerceIn(-m.x, m.x), n.y.coerceIn(-m.y, m.y)); zoomed = k > 1f; e.changes.forEach { if (it.positionChanged()) it.consume() }
+                        } } while (e.changes.any { it.pressed }) } }) {
+                var bad by remember { mutableStateOf(false) }
+                AsyncImage(s.files[i], s.files[i].name, Modifier.fillMaxSize().graphicsLayer { scaleX = k; scaleY = k; translationX = o.x; translationY = o.y }, contentScale = ContentScale.Fit, onError = { bad = true })
+                if (bad) Text("这张图片打不开", Modifier.align(Alignment.Center), color = Color.White)
+            }
+        }
+    }
+}
+
+@Composable fun MediaPage(vm: MainVM, f: File) {
+    val c = LocalContext.current; var err by remember { mutableStateOf(false) }
+    val p = remember(f) { ExoPlayer.Builder(c).setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true).setHandleAudioBecomingNoisy(true).build().apply {
+        addListener(object : Player.Listener { override fun onPlayerError(e: PlaybackException) { err = true } })
+        setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(f))); prepare(); playWhenReady = true } }
+    DisposableEffect(p) { onDispose { p.release() } }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner) { val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) p.pause() }; owner.lifecycle.addObserver(o); onDispose { owner.lifecycle.removeObserver(o) } }
+    Page(f.name, vm) {
+        if (err) Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) { Text("这种格式放不了"); TextButton({ openOther(c, f, vm) }) { Text("用其他应用打开") } }
+        else AndroidView({ PlayerView(it).apply { player = p; keepScreenOn = true; setBackgroundColor(android.graphics.Color.BLACK); if (Kind.of(f.name) == Kind.AUDIO) { controllerShowTimeoutMs = 0; controllerHideOnTouch = false; showController() } } }, Modifier.fillMaxSize())
+    }
+}
+
+@Composable fun TextPage(vm: MainVM, f: File) {
+    val limit = 1024 * 1024
+    val r by scan(f) { f.inputStream().use { i -> val b = ByteArray(minOf(f.length(), limit.toLong()).toInt()); java.io.DataInputStream(i).readFully(b); Search.decode(b) } }
+    val big = remember { f.length() > limit }; var v by remember { mutableStateOf<String?>(null) }; var saved by remember { mutableStateOf("") }; var leave by remember { mutableStateOf(false) }
+    val t = r?.getOrNull(); LaunchedEffect(t) { if (t != null && v == null) { v = t.first; saved = t.first } }
+    val dirty = v != null && v != saved
+    BackHandler(dirty) { leave = true }
+    fun save(then: () -> Unit = {}) { val x = v!!; vm.run("正在保存", done = { _: Unit -> saved = x; vm.message = "已保存"; then() }) {
+        // 先写到旁边的临时文件，成功后再换上，避免写到一半损坏原文件
+        val tmp = FileOps.unique(f.parentFile!!, ".dm-save-${System.nanoTime()}")
+        try { tmp.writeText(x, t!!.second); if (!tmp.renameTo(f)) throw java.io.IOException("保存失败") } finally { tmp.delete() } } }
+    Scaffold(topBar = { TopAppBar({ Text((if (dirty) "* " else "") + f.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 18.sp) }, navigationIcon = { TextButton({ if (dirty) leave = true else vm.back() }) { Text("返回") } }, actions = { if (!big) TextButton({ save() }, enabled = dirty) { Text("保存") } }) }) { p ->
+        Column(Modifier.padding(p).fillMaxSize().imePadding()) {
+            if (big) Text("文件较大，只显示开头 1 MB，不能编辑", Modifier.padding(16.dp, 4.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+            val style = TextStyle(MaterialTheme.colorScheme.onSurface, 15.sp, lineHeight = 23.sp)
+            when { r?.isFailure == true -> Empty("无法打开"); v == null -> Wait("正在打开…")
+                big -> { val lines = remember(v) { v!!.lines() }; LazyColumn(Modifier.padding(horizontal = 16.dp)) { items(lines) { Text(it, style = style) } } }
+                else -> BasicTextField(v!!, { v = it }, Modifier.fillMaxSize().padding(16.dp, 8.dp), textStyle = style, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary)) }
+        }
+    }
+    if (leave) AlertDialog({ leave = false }, title = { Text("要保存修改吗？") }, confirmButton = { TextButton({ leave = false; save { vm.back() } }) { Text("保存") } }, dismissButton = { TextButton({ leave = false; vm.back() }) { Text("不保存") } })
+}
+
+private class Pdf(f: File) : java.io.Closeable {
+    private val fd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY); private val r = try { PdfRenderer(fd) } catch (e: Throwable) { fd.close(); throw e }
+    val count = r.pageCount; private var closed = false
+    @Synchronized fun page(i: Int, w: Int): Bitmap? { if (closed) return null
+        return r.openPage(i).use { p -> Bitmap.createBitmap(w, (w.toLong() * p.height / p.width).toInt().coerceIn(1, w * 4), Bitmap.Config.ARGB_8888).also { it.eraseColor(-1); p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) } } }
+    @Synchronized override fun close() { if (!closed) { closed = true; r.close(); fd.close() } }
+}
+@Composable fun PdfPage(vm: MainVM, f: File) {
+    val r by scan(f) { Pdf(f) }; val c = LocalContext.current; val doc = r?.getOrNull(); DisposableEffect(doc) { onDispose { doc?.close() } }
+    val st = rememberLazyListState(); var k by remember { mutableFloatStateOf(1f) }; val h = rememberScrollState()
+    Page(f.name, vm, { if (doc != null) { Text("${st.firstVisibleItemIndex + 1}/${doc.count}", fontSize = 14.sp); TextButton({ k = if (k >= 3f) 1f else k + 1f }) { Text("${k.toInt()}倍") } } }) {
+        when { r == null -> Wait("正在打开…")
+            doc == null -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) { Text("打不开这个 PDF，可能有密码或已损坏"); TextButton({ openOther(c, f, vm) }) { Text("用其他应用打开") } }
+            else -> BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)) { val w = maxWidth * k; val px = with(androidx.compose.ui.platform.LocalDensity.current) { w.roundToPx() }.coerceAtMost(3000)
+                Box(Modifier.horizontalScroll(h)) { LazyColumn(Modifier.width(w).fillMaxHeight(), st, verticalArrangement = Arrangement.spacedBy(8.dp)) { items(doc.count) { i ->
+                    val b by produceState<Bitmap?>(null, i, px) { value = withContext(Dispatchers.IO) { runCatching { doc.page(i, px) }.getOrNull() } }
+                    b?.let { Image(it.asImageBitmap(), "第 ${i + 1} 页", Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth) } ?: Box(Modifier.fillMaxWidth().aspectRatio(0.7f).background(Color.White)) } } } } }
+    }
+}
+
+@Composable fun ZipPage(vm: MainVM, f: File) {
+    val c = LocalContext.current; var pw by remember { mutableStateOf<String?>(null) }; var dir by remember { mutableStateOf("") }; val sel = remember { mutableStateListOf<String>() }
+    val r by scan(f, pw) { Archives.list(f, pw, it) }; var after by remember { mutableStateOf<((String?) -> Unit)?>(null) }; var wrong by remember { mutableStateOf(false) }
+    val need = r?.exceptionOrNull() as? NeedPassword
+    fun <T> job(title: String, done: (T) -> Unit, block: (Progress, String?) -> T) { fun go(p: String?) { vm.run(title, { e -> if (e is NeedPassword) { wrong = e.wrong; after = { go(it) }; true } else false }, done) { block(it, p) } }; go(pw) }
+    BackHandler(dir.isNotEmpty() || sel.isNotEmpty()) { if (sel.isNotEmpty()) sel.clear() else dir = dir.substringBeforeLast('/', "") }
+    Page(if (sel.isEmpty()) f.name else "已选 ${sel.size} 项", vm, bottom = { if (r?.isSuccess == true) Surface(color = MaterialTheme.colorScheme.surfaceContainer) { Button({
+        val only = sel.toSet().ifEmpty { null }
+        job("正在解压", { d: File -> sel.clear(); vm.message = "已解压到 ${d.name}" }) { p, k -> if (only == null) Archives.extractToFolder(f, f.parentFile!!, k, p)
+            else FileOps.unique(f.parentFile!!, Archives.baseName(f)).also { d -> d.mkdirs(); try { Archives.extract(f, d, k, only, p) } catch (e: Exception) { FileOps.purge(d); throw e } } }
+    }, Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp, 10.dp)) { Text(if (sel.isEmpty()) "全部解压" else "解压选中的 ${sel.size} 项") } } }) {
+        val l = r?.getOrNull()
+        when { r == null -> Wait("正在读取…"); need != null -> Empty("这个压缩包需要密码"); l == null -> Empty(r?.exceptionOrNull()?.message ?: "打不开")
+            else -> { val here = remember(l, dir) { l.filter { it.path.substringBeforeLast('/', "") == dir }.sortedWith(compareByDescending<Archives.Entry> { it.dir }.thenBy { it.path }) }
+                Column { Text("压缩包里的内容" + if (dir.isEmpty()) "" else " / $dir", Modifier.padding(16.dp, 4.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (here.isEmpty()) Empty("空的") else LazyColumn { items(here, key = { it.path }) { e -> val n = e.path.substringAfterLast('/'); val pick = { if (!sel.remove(e.path)) sel += e.path }
+                        Row(Modifier.fillMaxWidth().background(if (e.path in sel) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent).combinedClickable(onLongClick = { pick() }) {
+                            if (sel.isNotEmpty()) pick() else if (e.dir) dir = e.path
+                            else job("正在打开", { x: File -> openFile(c, x, vm) }) { p, k -> val d = File(c.cacheDir, "zip"); if (d.exists()) FileOps.purge(d); d.mkdirs(); Archives.extract(f, d, k, setOf(e.path), p); File(d, e.path) }
+                        }.padding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) { val fake = File(n)
+                            if (e.dir) FileIcon(fake, true, 40.dp) else Box(Modifier.size(40.dp).background(Kind.of(n).color(), androidx.compose.foundation.shape.RoundedCornerShape(8.dp)), Alignment.Center) { Text(fake.extension.uppercase().take(4).ifEmpty { "文件" }, color = Color.White, fontSize = 10.sp) }
+                            Column(Modifier.padding(start = 14.dp)) { Text(n, maxLines = 1, overflow = TextOverflow.Ellipsis); if (!e.dir && e.size >= 0) Text(size(e.size), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } } } } } } }
+    }
+    if (need != null) Input(if (need.wrong) "密码不对，再试一次" else "输入密码", label = "密码", password = true, onNo = {}, onCancel = { vm.back() }) { pw = it }
+    after?.let { a -> Input(if (wrong) "密码不对，再试一次" else "输入密码", label = "密码", password = true, onNo = { after = null }) { a(it) } }
+}
