@@ -55,10 +55,12 @@ private class Query(val name: String, val kind: Kind?, val content: String)
     LaunchedEffect(q, vm.version) {
         val x = q ?: return@LaunchedEffect; busy = true; sel.clear()
         if (hits.isNotEmpty()) { val old = hits.toList(); val gone = withContext(Dispatchers.IO) { old.filterNot { it.exists() }.toSet() }; if (gone.isNotEmpty()) hits.removeAll { it in gone } }
+        // 分类先显示系统已有的清单，再在后台完整扫一遍补上漏掉的
+        if (hits.isEmpty() && s.kind != null && x.name.isEmpty() && x.content.isEmpty()) { val fast = withContext(Dispatchers.IO) { vm.index(s.kind) }; if (fast.isNotEmpty()) hits.addAll(fast) }
         val ctx = currentCoroutineContext()
         val l = withContext(Dispatchers.IO) { val out = ArrayList<File>(); runCatching { Search.find(s.dir?.let(::listOf) ?: vm.roots.map { it.second }, x.name, x.kind, x.content, Progress({ !ctx.isActive })) { out += it } }
             FileOps.sorted(out, SortBy.TIME, true) }
-        hits.clear(); hits.addAll(l); busy = false
+        if (hits.toList() != l) { hits.clear(); hits.addAll(l); val all = l.toSet(); sel.removeAll { it !in all } }; busy = false
     }
     val go = { if (name.isNotBlank() || content.isNotBlank() || kind != null) q = Query(name.trim(), kind, content.trim()) }
     Page(if (sel.isNotEmpty()) "已选 ${sel.size} 项" else s.kind?.label ?: s.dir?.let { "在“${it.name}”里搜索" } ?: "搜索", vm,
@@ -75,7 +77,7 @@ private class Query(val name: String, val kind: Kind?, val content: String)
                 Button({ go() }, Modifier.padding(top = 6.dp).fillMaxWidth().height(46.dp), enabled = on) { Text("搜索", fontSize = 15.sp) }
             } } }
             when { busy && hits.isEmpty() -> Wait("正在查找…"); q == null -> Empty("输入文件名或文字，或者选一个类型", androidx.compose.material.icons.Icons.Default.Search); hits.isEmpty() -> Empty("没有找到", androidx.compose.material.icons.Icons.Default.Search)
-                else -> { Text("${hits.size} 项", Modifier.padding(16.dp, 6.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> { Text("${hits.size} 项" + if (busy) "，正在补全…" else "", Modifier.padding(16.dp, 6.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (s.kind == Kind.IMAGE || s.kind == Kind.VIDEO) PhotoWall(hits, sel, { f -> if (sel.isNotEmpty()) { if (!sel.remove(f)) sel += f } else openFile(c, f, vm, hits.toList()) }) { f -> if (!sel.remove(f)) sel += f }
                     else { val ls = rememberLazyListState(); KeepVisible(ls, sel.isNotEmpty(), sel.lastOrNull()?.path); LazyColumn(state = ls, contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 20.dp)) { itemsIndexed(hits, key = { _, f -> f.path }) { k, f -> FileRow(f, f in sel, false, true, edge = (if (k == 0) 1 else 0) + (if (k == hits.lastIndex) 2 else 0), onClick = { if (sel.isNotEmpty()) { if (!sel.remove(f)) sel += f } else if (f.isDirectory) vm.openDir(f) else openFile(c, f, vm, hits.toList()) }) { if (!sel.remove(f)) sel += f } } } } } }
         }

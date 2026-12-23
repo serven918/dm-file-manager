@@ -102,6 +102,17 @@ fun Kind.glyph() = when (this) { Kind.IMAGE -> IcImage; Kind.VIDEO -> IcVideo; K
 
 /** PDF 第一页、安装包图标、歌曲封面 */
 object Thumb {
+    /** 图片、视频的小预览图，跟着文件一起加密保存 */
+    fun small(f: File): ByteArray? = runCatching { val k = Kind.of(f.name); val n = 320
+        val b: android.graphics.Bitmap = when (k) {
+            Kind.IMAGE -> { val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }; android.graphics.BitmapFactory.decodeFile(f.path, o); var s = 1; while (minOf(o.outWidth, o.outHeight) / (s * 2) >= n) s *= 2
+                val x = android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = s }) ?: return null
+                val r = runCatching { when (android.media.ExifInterface(f.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) { 3 -> 180f; 6 -> 90f; 8 -> 270f; else -> 0f } }.getOrDefault(0f)
+                if (r == 0f) x else android.graphics.Bitmap.createBitmap(x, 0, 0, x.width, x.height, android.graphics.Matrix().apply { postRotate(r) }, true) }
+            Kind.VIDEO -> android.media.MediaMetadataRetriever().let { m -> try { m.setDataSource(f.path); m.getFrameAtTime(-1) } finally { m.release() } } ?: return null
+            else -> return null }
+        val z = n.toFloat() / minOf(b.width, b.height); val t = if (z >= 1f) b else android.graphics.Bitmap.createScaledBitmap(b, (b.width * z).toInt().coerceAtLeast(1), (b.height * z).toInt().coerceAtLeast(1), true)
+        java.io.ByteArrayOutputStream().also { t.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray() }.getOrNull()
     private val mem = object : android.util.LruCache<String, android.graphics.Bitmap>(24 * 1024 * 1024) { override fun sizeOf(k: String, v: android.graphics.Bitmap) = v.byteCount }
     private fun key(f: File) = f.path + f.lastModified()
     fun peek(f: File) = mem[key(f)]
@@ -202,6 +213,7 @@ val IcCheck = icon("M9,16.2L4.8,12l-1.4,1.4L9,19 21,7l-1.4,-1.4L9,16.2z")
 fun uriOf(c: Context, f: File) = FileProvider.getUriForFile(c, "com.dm.filemanager.files", f)
 fun mimeOf(f: File) = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
 fun share(c: Context, files: List<File>, vm: MainVM) {
+    if (files.any(vm::inVault)) { vm.message = "私密文件要先取出，才能分享"; return }
     val l = files.filter { it.isFile }
     if (l.isEmpty()) { vm.message = "文件夹不能直接分享，请先压缩"; return }
     val i = if (l.size == 1) Intent(Intent.ACTION_SEND).setType(mimeOf(l[0])).putExtra(Intent.EXTRA_STREAM, uriOf(c, l[0]))
@@ -210,7 +222,7 @@ fun share(c: Context, files: List<File>, vm: MainVM) {
     c.startActivity(Intent.createChooser(i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "分享"))
     if (l.size < files.size) vm.message = "已跳过文件夹，请先压缩再分享"
 }
-fun openOther(c: Context, f: File, vm: MainVM) = try {
+fun openOther(c: Context, f: File, vm: MainVM) = if (vm.inVault(f)) vm.message = "私密文件要先取出，才能用其他应用打开" else try {
     c.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uriOf(c, f), mimeOf(f)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
 } catch (e: Exception) { vm.message = "手机上没有能打开它的应用" }
 
@@ -220,7 +232,7 @@ fun openFile(c: Context, f: File, vm: MainVM, siblings: List<File> = listOf(f)) 
         e == "pdf" -> vm.push(Screen.Pdf(f))
         Kind.of(f.name) == Kind.IMAGE -> { val l = siblings.filter { Kind.of(it.name) == Kind.IMAGE }.ifEmpty { listOf(f) }; vm.push(Screen.Images(l, l.indexOf(f).coerceAtLeast(0))) }
         Kind.of(f.name).let { it == Kind.VIDEO || it == Kind.AUDIO } -> vm.push(Screen.Media(f))
-        Kind.of(f.name) == Kind.ARCHIVE -> if (e == "rar") { vm.message = "暂时不支持 RAR，试试用其他应用打开"; openOther(c, f, vm) } else vm.push(Screen.Zip(f))
+        Kind.of(f.name) == Kind.ARCHIVE -> vm.push(Screen.Zip(f))
         isText(f.name) -> vm.push(Screen.Text(f))
         else -> openOther(c, f, vm)
     }
@@ -239,7 +251,7 @@ fun openFile(c: Context, f: File, vm: MainVM, siblings: List<File> = listOf(f)) 
             B("快传", IcSwap, Modifier.weight(1f)) { val l = files.filter { it.isFile }; if (l.isEmpty()) vm.message = "文件夹请先压缩，再用快传发" else { vm.quickFiles = l; if (l.size < files.size) vm.message = "已跳过文件夹，请先压缩再发"; clear(); vm.push(Screen.Quick) } }
             Box(Modifier.weight(1f)) { B("更多操作", androidx.compose.material.icons.Icons.Default.MoreVert, Modifier.fillMaxWidth()) { more = true }
                 DropdownMenu(more, { more = false }) { @Composable fun M(t: String, f: () -> Unit) = DropdownMenuItem({ Text(t) }, { more = false; f() })
-                    M(if (files.size == 1) "重命名" else "批量改名") { dlg = if (files.size == 1) "ren" else "batch" }; M("分享") { share(c, files, vm) }; M("压缩") { dlg = "zip" }
+                    M(if (files.size == 1) "重命名" else "批量改名") { dlg = if (files.size == 1) "ren" else "batch" }; M("分享") { share(c, files, vm) }; M("放进私密文件夹") { val l = files.toList(); clear(); vm.toVault(l) }; M("压缩") { dlg = "zip" }
                     if (otherPane != null) M("复制到另一栏") { dlg = "other" }
                     if (files.size == 1) { if (files[0].isFile) M("用其他应用打开") { openOther(c, files[0], vm) } else M(if (files[0] in vm.marks) "取消收藏" else "收藏") { vm.toggleMark(files[0]); clear() }; M("详情") { dlg = "info" } } } }
         }

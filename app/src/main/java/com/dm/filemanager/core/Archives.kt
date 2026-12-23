@@ -18,18 +18,18 @@ class NeedPassword(val wrong: Boolean) : IOException(if (wrong) "密码不对" e
 
 object Archives {
     data class Entry(val path: String, val dir: Boolean, val size: Long)
-    private enum class T { ZIP, SEVEN, TAR, SINGLE }
+    private enum class T { ZIP, SEVEN, TAR, SINGLE, RAR }
     private fun type(f: File): T {
         val n = f.name.lowercase()
         return when {
-            n.endsWith(".rar") -> throw IOException("暂时不支持 RAR 格式")
+            n.endsWith(".rar") -> T.RAR
             n.endsWith(".7z") -> T.SEVEN
             Regex(".*\\.(tar|tgz|tbz2|txz|tar\\.(gz|bz2|xz))$").matches(n) -> T.TAR
             Regex(".*\\.(gz|bz2|xz)$").matches(n) -> T.SINGLE
             else -> T.ZIP
         }
     }
-    fun baseName(f: File) = f.name.replace(Regex("(?i)\\.(tar\\.(gz|bz2|xz)|[^.]+)$"), "").ifBlank { "解压" }
+    fun baseName(f: File) = f.name.replace(Regex("(?i)(\\.part\\d+)?\\.(tar\\.(gz|bz2|xz)|[^.]+)$"), "").ifBlank { "解压" }
 
     private fun zip(f: File, pw: String?): ZipFile {
         val z = ZipFile(f, pw?.toCharArray())
@@ -65,6 +65,7 @@ object Archives {
                     while (true) { val e = t.nextEntry ?: break; p.check(); if (e.isSymbolicLink || e.isLink) continue
                         visit(Entry(clean(e.name), e.isDirectory, e.size)) { object : java.io.FilterInputStream(t) { override fun close() {} } } }
                 }
+                T.RAR -> Rar.each(f, p) { n, d, s, open -> visit(Entry(clean(n), d, s), open) }
                 T.SINGLE -> visit(Entry(f.name.substringBeforeLast('.'), false, -1)) { unwrap(f) }
             }
         } catch (e: ZipException) {
@@ -115,7 +116,7 @@ object Archives {
             net.lingala.zip4j.io.outputstream.ZipOutputStream(out.outputStream().buffered(), if (enc) pw!!.toCharArray() else null, Charsets.UTF_8).use { z ->
                 fun add(f: File, name: String) {
                     p.check()
-                    if (f.path == out.path || f.name == Trash.DIR) return
+                    if (f.path == out.path || Trash.own(f.name)) return
                     val zp = ZipParameters().apply { fileNameInZip = if (f.isDirectory) "$name/" else name; lastModifiedFileTime = f.lastModified()
                         if (enc && !f.isDirectory) { isEncryptFiles = true; encryptionMethod = EncryptionMethod.AES; aesKeyStrength = AesKeyStrength.KEY_STRENGTH_256 } }
                     z.putNextEntry(zp)

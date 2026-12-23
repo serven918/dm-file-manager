@@ -55,7 +55,7 @@ enum class Conflict { KEEP_BOTH, REPLACE, SKIP }
 object FileOps {
     fun list(dir: File, sort: SortBy, desc: Boolean, hidden: Boolean): List<File> {
         val all = dir.listFiles() ?: throw IOException("无法打开这个文件夹，系统不允许访问")
-        return sorted(all.filter { it.name != Trash.DIR && (hidden || !it.name.startsWith(".")) }, sort, desc)
+        return sorted(all.filter { !Trash.own(it.name) && (hidden || !it.name.startsWith(".")) }, sort, desc)
     }
     fun sorted(files: List<File>, sort: SortBy, desc: Boolean): List<File> {
         val col = Collator.getInstance(Locale.CHINA)

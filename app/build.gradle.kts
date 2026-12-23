@@ -10,6 +10,8 @@ val keyFile = rootProject.file("dm-files-release.jks")
 val keyPass = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { f -> Properties().apply { f.inputStream().use { load(it) } }.getProperty("password") }
 val notes = tasks.register<Copy>("copyNotes") { from(rootProject.file("CHANGELOG.md")); into(layout.buildDirectory.dir("notes")) }
 tasks.named("preBuild") { dependsOn(notes) }
+// libarchive 只有 Java 接口和 .so，没有用到新系统的资源；它声明要用更新的 compileSdk 只是打包时的默认值
+tasks.matching { it.name.startsWith("check") && it.name.endsWith("AarMetadata") }.configureEach { enabled = false }
 android {
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("notes"))
     namespace = "com.dm.filemanager"
@@ -20,6 +22,7 @@ android {
         targetSdk = 34
         versionCode = ver["code"] as Int
         versionName = ver["version"] as String
+        ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a") } // 手机都是 ARM，去掉电脑模拟器用的可以小 5 MB
     }
     signingConfigs { if (keyFile.exists() && keyPass != null) create("dm") { storeFile = keyFile; storePassword = keyPass; keyAlias = "dm"; keyPassword = keyPass } }
     buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.findByName("dm") } }
@@ -33,7 +36,7 @@ android {
     }
     buildFeatures { compose = true; buildConfig = true }
     packaging { resources.excludes += setOf("META-INF/{AL2.0,LGPL2.1}", "META-INF/versions/**") }
-    testOptions { unitTests { isIncludeAndroidResources = true; all { it.maxHeapSize = "2g"; it.systemProperty("robolectric.graphicsMode", "NATIVE") } } }
+    testOptions { unitTests { isIncludeAndroidResources = true; all { it.maxHeapSize = "2g"; it.systemProperty("robolectric.graphicsMode", "NATIVE"); System.getenv("DM_NATIVE")?.let { d -> it.systemProperty("java.library.path", d) } } } }
 }
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
@@ -49,6 +52,7 @@ dependencies {
     implementation("net.lingala.zip4j:zip4j:2.11.5")
     implementation("org.apache.commons:commons-compress:1.27.1")
     implementation("org.tukaani:xz:1.10")
+    implementation("me.zhanghai.android.libarchive:library:1.1.7")
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")

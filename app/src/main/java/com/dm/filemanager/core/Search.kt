@@ -11,7 +11,7 @@ object Search {
             val d = stack.removeLast(); p.say("正在扫描 ${d.name}")
             if (d != root) onDir(d)
             for (f in d.listFiles() ?: continue) {
-                if (f.name == Trash.DIR || (!hidden && f.name.startsWith("."))) continue
+                if (Trash.own(f.name) || (!hidden && f.name.startsWith("."))) continue
                 if (f.isDirectory) stack.add(f) else visit(f)
             }
         }

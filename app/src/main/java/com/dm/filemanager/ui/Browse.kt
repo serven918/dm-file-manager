@@ -33,6 +33,10 @@ import java.io.File
 val LocalTop = staticCompositionLocalOf { true }
 @Composable fun DMApp(vm: MainVM, ask: () -> Unit) = DMTheme(vm.style) {
     val bar = remember { SnackbarHostState() }
+    // 私密文件夹打开时不让截屏，最近任务里也看不到内容
+    val act = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity; val inside = Screen.Vault in vm.stack; val secret = vm.vaultKey != null && inside
+    LaunchedEffect(inside) { if (!inside) vm.lockVault() } // 退出私密文件夹就锁上
+    LaunchedEffect(secret) { act?.window?.let { if (secret) it.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) else it.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) } }
     LaunchedEffect(vm.message) { vm.message?.let { vm.message = null; bar.showSnackbar(it) } }
     LaunchedEffect(Pc.changes) { if (Pc.changes > 0) vm.refresh() }
     Surface(Modifier.fillMaxSize()) { Box {
@@ -45,7 +49,7 @@ val LocalTop = staticCompositionLocalOf { true }
               Box(Modifier.fillMaxSize().graphicsLayer { alpha = 0.3f + 0.7f * show.value; translationX = (1f - show.value) * 56.dp.toPx() }.then(if (top) Modifier else Modifier.clearAndSetSemantics { }.layout { m, x -> val p = m.measure(x); layout(p.width, p.height) {} })) {
                 when (s) {
                     Screen.Home -> Home(vm); Screen.Browser -> Browser(vm); is Screen.Find -> Find(vm, s); Screen.Duplicates -> Duplicates(vm)
-                    Screen.Space -> Space(vm); Screen.Junk -> JunkPage(vm); Screen.Apps -> AppsPage(vm); Screen.Trash -> TrashPage(vm); Screen.Pc -> PcPage(vm); Screen.Quick -> QuickPage(vm); Screen.Recent -> RecentPage(vm); Screen.Marks -> MarksPage(vm); Screen.AppDirs -> AppDirsPage(vm); is Screen.AppDir -> AppDirPage(vm, s); Screen.About -> AboutPage(vm); Screen.MyApps -> MyAppsPage(vm); is Screen.Help -> HelpPage(vm, s.page)
+                    Screen.Space -> Space(vm); Screen.Junk -> JunkPage(vm); Screen.Apps -> AppsPage(vm); Screen.Trash -> TrashPage(vm); Screen.Pc -> PcPage(vm); Screen.Quick -> QuickPage(vm); Screen.Recent -> RecentPage(vm); Screen.Marks -> MarksPage(vm); Screen.AppDirs -> AppDirsPage(vm); Screen.Vault -> VaultPage(vm); Screen.Photos -> PhotosPage(vm); Screen.Tidy -> TidyPage(vm); is Screen.AppDir -> AppDirPage(vm, s); Screen.About -> AboutPage(vm); Screen.MyApps -> MyAppsPage(vm); is Screen.Help -> HelpPage(vm, s.page)
                     is Screen.Zip -> ZipPage(vm, s.file); is Screen.Images -> Images(vm, s); is Screen.Media -> MediaPage(vm, s.file); is Screen.Text -> TextPage(vm, s.file); is Screen.Pdf -> PdfPage(vm, s.file)
                 }
             } } } }
@@ -93,8 +97,10 @@ val LocalTop = staticCompositionLocalOf { true }
         item { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { Head("工具")
             @Composable fun T(i: ImageVector, col: Color, t: String, s: String, to: Screen, m: Modifier) = Row(m.clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainer).clickable { vm.push(to) }.padding(13.dp, 13.dp), verticalAlignment = Alignment.CenterVertically) { Circle(i, col, 42.dp); Column(Modifier.padding(start = 12.dp)) { Text(t, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1); Text(s, fontSize = 11.5.sp, lineHeight = 15.sp, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
             T(IcPc, Color(0xFF2E86C9), "电脑连接", if (Pc.url != null) "已开启，点开看网址和密码" else "在电脑浏览器里查看、上传、下载、删除手机文件", Screen.Pc, Modifier.fillMaxWidth())
-            listOf(listOf(listOf(IcPie, Color(0xFF8B4FD6), "空间分析", "什么最占地方", Screen.Space), listOf(IcSweep, Color(0xFF0F9D85), "垃圾清理", "缓存和空文件夹", Screen.Junk)),
-                listOf(listOf(IcCopy, Color(0xFFD9822B), "重复文件", "看图挑着删", Screen.Duplicates), listOf(IcFolder, Color(0xFFE8A317), "应用文件夹", "大小和可删文件", Screen.AppDirs)),
+            T(IcLock, Color(0xFF3F51B5), "私密文件夹", "加密保存，用密码或指纹打开", Screen.Vault, Modifier.fillMaxWidth())
+            listOf(listOf(listOf(IcImage, Color(0xFFE0457B), "照片清理", "相似、模糊、旧截图", Screen.Photos), listOf(IcSweep, Color(0xFF0F9D85), "垃圾清理", "缓存和空文件夹", Screen.Junk)),
+                listOf(listOf(IcPie, Color(0xFF8B4FD6), "空间分析", "什么最占地方", Screen.Space), listOf(IcCopy, Color(0xFFD9822B), "重复文件", "看图挑着删", Screen.Duplicates)),
+                listOf(listOf(IcDown, Color(0xFF0E8FB3), "整理下载", if (vm.tidyAuto) "自动整理已开启" else "按类型分文件夹", Screen.Tidy), listOf(IcFolder, Color(0xFFE8A317), "应用文件夹", "大小和可删文件", Screen.AppDirs)),
                 listOf(listOf(IcApps, Color(0xFF5E9E12), "应用管理", "卸载、提取APK", Screen.Apps), listOf(Icons.Default.Delete, Color(0xFF6B7684), "回收站", "还原或清空", Screen.Trash))).forEach { r ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { r.forEach { x -> T(x[0] as ImageVector, x[1] as Color, x[2] as String, x[3] as String, x[4] as Screen, Modifier.weight(1f)) } } }
         } }

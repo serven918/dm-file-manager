@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
         setContent { DMApp(vm, ::askAccess) }
     }
     // 从设置页授权回来，或插拔 SD 卡、U 盘后回来，都重新读取一次
-    override fun onResume() { super.onResume(); vm.checkAccess(); vm.autoCheck(); com.dm.filemanager.web.Quick.show(true) }
+    override fun onResume() { super.onResume(); vm.backVault(); vm.checkAccess(); vm.tidyNow(); vm.autoCheck(); com.dm.filemanager.web.Quick.show(true) }
     override fun onStart() { super.onStart(); com.dm.filemanager.web.Quick.show(true) }
     override fun onStop() { com.dm.filemanager.web.Quick.show(false); vm.left(); super.onStop() }
     private fun askAccess() {

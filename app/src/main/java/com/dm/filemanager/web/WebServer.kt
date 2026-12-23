@@ -39,7 +39,7 @@ class WebServer(host: String?, port: Int, private val pin: String, private val h
     private fun safe(path: String?): File {
         val f = File(path ?: throw Http(Response.Status.BAD_REQUEST, "缺少路径")).canonicalFile
         val root = Roots.list.map { it.canonicalFile }.filter { Roots.inside(f, it) }.maxByOrNull { it.path.length } ?: throw Http(Response.Status.FORBIDDEN, "不允许访问")
-        if (Roots.inside(f, File(root, Trash.DIR))) throw Http(Response.Status.FORBIDDEN, "不允许访问")
+        if (Roots.inside(f, File(root, Trash.DIR)) || Roots.inside(f, File(root, Vault.DIR))) throw Http(Response.Status.FORBIDDEN, "不允许访问")
         return f
     }
     private fun paths(o: JSONObject) = o.getJSONArray("paths").let { a -> List(a.length()) { safe(a.getString(it)) } }
@@ -120,7 +120,7 @@ class WebServer(host: String?, port: Int, private val pin: String, private val h
                 java.util.zip.ZipOutputStream(out).use { z ->
                     z.setLevel(1)
                     fun add(f: File, n: String) {
-                        if (f.name == Trash.DIR) return
+                        if (Trash.own(f.name)) return
                         z.putNextEntry(java.util.zip.ZipEntry(if (f.isDirectory) "$n/" else n))
                         if (f.isFile) f.inputStream().use { it.copyTo(z) }
                         z.closeEntry()

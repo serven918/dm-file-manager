@@ -68,7 +68,7 @@ import java.io.File
                 Column(Modifier.weight(1f)) { Text(f.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis); Text("${st.currentPage + 1} / ${s.files.size}  ·  ${size(f.length())}", color = Color(0xCCFFFFFF), fontSize = 12.sp) } }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))).navigationBarsPadding().padding(top = 24.dp, bottom = 6.dp)) {
                 if (s.files.size > 1) LazyRow(state = strip, contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) { items(s.files.size) { i -> Preview(s.files[i], Modifier.size(if (i == st.currentPage) 54.dp else 44.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(9.dp)).clickable { scope.launch { st.scrollToPage(i) } }, 20.dp) } }
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) { listOf("分享" to { share(c, listOf(f), vm) }, "快传" to { vm.quickFiles = listOf(f); vm.push(Screen.Quick) }, "详情" to { dlg = "info" }, "打开方式" to { openOther(c, f, vm) }, "删除" to { dlg = "del" }).forEach { (t, a) -> TextButton(a) { Text(t, color = if (t == "删除") Color(0xFFFF8A80) else Color.White) } } } }
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) { listOf("分享" to { share(c, listOf(f), vm) }, "快传" to { vm.quickFiles = listOf(f); vm.push(Screen.Quick) }, "详情" to { dlg = "info" }, "打开方式" to { openOther(c, f, vm) }, "删除" to { dlg = "del" }).filter { !vm.inVault(f) || it.first == "详情" }.forEach { (t, a) -> TextButton(a) { Text(t, color = if (t == "删除") Color(0xFFFF8A80) else Color.White) } } } }
         }
     }
 }
@@ -90,7 +90,7 @@ import java.io.File
 @Composable fun TextPage(vm: MainVM, f: File) {
     val limit = 1024 * 1024; var fs by androidx.compose.runtime.saveable.rememberSaveable { mutableFloatStateOf(16f) }
     val r by scan(0, f) { f.inputStream().use { i -> val b = ByteArray(minOf(f.length(), limit.toLong()).toInt()); java.io.DataInputStream(i).readFully(b); Search.decode(b) } }
-    val big = remember { f.length() > limit }; var v by remember { mutableStateOf<String?>(null) }; var saved by remember { mutableStateOf("") }; var leave by remember { mutableStateOf(false) }
+    val lock = vm.inVault(f); val big = remember { f.length() > limit || lock }; var v by remember { mutableStateOf<String?>(null) }; var saved by remember { mutableStateOf("") }; var leave by remember { mutableStateOf(false) }
     val t = r?.getOrNull(); LaunchedEffect(t) { if (t != null && v == null) { v = t.first; saved = t.first } }
     val dirty = v != null && v != saved
     BackHandler(dirty && LocalTop.current) { leave = true }
@@ -100,7 +100,7 @@ import java.io.File
         try { tmp.writeText(x, t!!.second); if (!tmp.renameTo(f)) throw java.io.IOException("保存失败") } finally { tmp.delete() } } }
     Scaffold(topBar = { TopAppBar({ Text((if (dirty) "* " else "") + f.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 18.sp) }, navigationIcon = { TextButton({ if (dirty) leave = true else vm.back() }) { Text("返回") } }, actions = { TextButton({ fs = (fs - 2).coerceAtLeast(10f) }) { Text("A-") }; TextButton({ fs = (fs + 2).coerceAtMost(32f) }) { Text("A+") }; if (!big) TextButton({ save() }, enabled = dirty) { Text("保存") } }) }) { p ->
         Column(Modifier.padding(p).fillMaxSize().imePadding()) {
-            if (big) Text("文件较大，只显示开头 1 MB，不能编辑", Modifier.padding(16.dp, 4.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+            if (big) Text(if (lock) "私密文件只能看，要修改请先取出" else "文件较大，只显示开头 1 MB，不能编辑", Modifier.padding(16.dp, 4.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
             val style = TextStyle(MaterialTheme.colorScheme.onSurface, fs.sp, lineHeight = (fs * 1.6f).sp)
             when { r?.isFailure == true -> Empty("无法打开"); v == null -> Wait("正在打开…")
                 big -> { val lines = remember(v) { v!!.lines() }; LazyColumn(Modifier.padding(horizontal = 16.dp)) { items(lines) { Text(it, style = style) } } }
@@ -142,7 +142,7 @@ private class Pdf(f: File) : java.io.Closeable {
             else FileOps.unique(f.parentFile!!, Archives.baseName(f)).also { d -> d.mkdirs(); try { Archives.extract(f, d, k, only, p) } catch (e: Exception) { FileOps.purge(d); throw e } } }
     }, Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp, 10.dp)) { Text(if (sel.isEmpty()) "全部解压" else "解压选中的 ${sel.size} 项") } } }) {
         val l = r?.getOrNull()
-        when { r == null -> Wait("正在读取…"); need != null -> Empty("这个压缩包需要密码"); l == null -> Empty(r?.exceptionOrNull()?.message ?: "打不开")
+        when { r == null -> Wait("正在读取…"); need != null -> Empty("这个压缩包需要密码"); l == null -> Column { Box(Modifier.weight(1f)) { Empty(r?.exceptionOrNull()?.message ?: "打不开", IcZip) }; if (!vm.inVault(f)) OutlinedButton({ openOther(c, f, vm) }, Modifier.fillMaxWidth().padding(24.dp, 16.dp)) { Text("用其他应用打开") } }
             else -> { val here = remember(l, dir) { l.filter { it.path.substringBeforeLast('/', "") == dir }.sortedWith(compareByDescending<Archives.Entry> { it.dir }.thenBy { it.path }) }
                 Column { Text("压缩包里的内容" + if (dir.isEmpty()) "" else " / $dir", Modifier.padding(16.dp, 4.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (here.isEmpty()) Empty("空的") else LazyColumn(contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { items(here, key = { it.path }) { e -> val n = e.path.substringAfterLast('/'); val pick = { if (!sel.remove(e.path)) sel += e.path }

@@ -31,6 +31,9 @@ sealed interface Screen {
     data object Quick : Screen
     data object Recent : Screen
     data object Marks : Screen
+    data object Vault : Screen
+    data object Photos : Screen
+    data object Tidy : Screen
     data object AppDirs : Screen
     data class AppDir(val pkg: String, val name: String) : Screen
     data class Zip(val file: File) : Screen
@@ -99,6 +102,11 @@ class MainVM(app: Application) : AndroidViewModel(app) {
                 if ("/." !in f.path && "/Android/" !in f.path && Kind.of(f.name) != Kind.OTHER && f.isFile) out += f } }
         return out
     }
+    /** 系统已经记好的文件清单，马上能拿到；可能缺少刚放进来的，所以后面还要完整扫一遍 */
+    fun index(k: Kind): List<File> = if (testRoots != null) emptyList() else runCatching { val out = ArrayList<File>(); val fc = android.provider.MediaStore.Files.FileColumns.DATA
+        getApplication<Application>().contentResolver.query(android.provider.MediaStore.Files.getContentUri("external"), arrayOf(fc), k.ext.joinToString(" OR ") { "$fc LIKE ?" }, k.ext.map { "%.$it" }.toTypedArray(), android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED + " DESC")?.use { c ->
+            while (c.moveToNext()) { val f = File(c.getString(0) ?: continue); if (Kind.of(f.name) == k && Roots.of(f) != null && f.path.split('/').none(Trash::own) && f.isFile) out += f } }
+        out }.getOrDefault(emptyList())
     /** 批量删除：放进回收站，或彻底删除 */
     fun erase(l: List<File>, forever: Boolean, emptyOnly: Set<File> = emptySet(), done: () -> Unit = {}) = run(if (forever) "正在彻底删除" else "正在删除", done = { r: Pair<Int, String?> -> drop(l)
         message = (if (forever) "已彻底删除 ${r.first} 项" else "已把 ${r.first} 项放进回收站") + (r.second?.let { "，有的没删掉：$it" } ?: ""); done() }) { p ->
@@ -117,7 +125,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     private fun onWifi() = getApplication<Application>().getSystemService(android.net.ConnectivityManager::class.java)?.let { it.activeNetwork != null && !it.isActiveNetworkMetered } == true
     /** 每次打开都检查；放在后台超过 10 分钟再回来，也算重新打开 */
     private var leftAt = 0L
-    fun left() { leftAt = System.currentTimeMillis() }
+    fun left() { leaveVault(); leftAt = System.currentTimeMillis() }
     fun autoCheck() { val now = System.currentTimeMillis(); val again = upAt == 0L || (leftAt > upAt - 1 && now - leftAt > 10 * 60_000L); leftAt = Long.MAX_VALUE
         if (testRoots != null || !again) return
         if (update != null && up in setOf(Up.READY, Up.LOADING)) { snooze = false; askUp = true } else checkUpdate(false) }
@@ -212,6 +220,51 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     fun toggleHidden() { hidden = !hidden; save { putBoolean("hidden", hidden) }; refresh() }
     fun sortBy(s: SortBy) { if (s == sort) desc = !desc else { sort = s; desc = s == SortBy.TIME || s == SortBy.SIZE }; save { putInt("sort", sort.ordinal); putBoolean("desc", desc) }; refresh() }
     fun toggleMark(d: File) { if (!marks.remove(d)) marks += d; save { putString("marks", JSONArray(marks.map { it.path }).toString()) } }
+
+    // ---- 私密文件夹 ----
+    /** 打开后才有；锁上就清掉 */
+    var vaultKey by mutableStateOf<ByteArray?>(null); private set
+    var vaultItems by mutableStateOf<List<Vault.Item>?>(null); private set
+    var vaultBad by mutableIntStateOf(0); private set
+    /** 选好、等打开后放进去的文件 */
+    var vaultIn by mutableStateOf<List<File>>(emptyList())
+    val vaultTemp = File(app.cacheDir, "private").also { it.deleteRecursively() }
+    private var vaultLeft = 0L; private var vaultLock: kotlinx.coroutines.Job? = null; private var vaultFails = 0; private var vaultUntil = 0L
+    fun inVault(f: File) = Roots.inside(f, vaultTemp)
+    fun openVault(k: ByteArray) { vaultKey = k; vaultFails = 0; viewModelScope.launch(Dispatchers.IO) { runCatching { Vault.cleanParts() } }; loadVault() }
+    /** 返回错误提示；null 表示打开了 */
+    suspend fun tryVault(pw: String, new: Boolean): String? { val now = System.currentTimeMillis(); if (now < vaultUntil) return "输错次数太多，请 ${(vaultUntil - now) / 1000 + 1} 秒后再试"
+        val r = withContext(Dispatchers.IO) { runCatching { if (new) Vault.create(pw) else Vault.unlock(pw) } }
+        r.getOrNull()?.let { openVault(it); return null }
+        val e = r.exceptionOrNull()!!; if (e is Vault.WrongPassword && ++vaultFails >= 5) { vaultFails = 0; vaultUntil = now + 60_000 }; if (e !is Vault.WrongPassword) Log.add("私密文件夹", e); return e.message ?: "打不开" }
+    fun loadVault() { val k = vaultKey ?: return; viewModelScope.launch { val r = withContext(Dispatchers.IO) { runCatching { Vault.list(k) } }; if (vaultKey === k) { vaultItems = r.getOrNull()?.first ?: emptyList(); vaultBad = r.getOrNull()?.second ?: 0 } } }
+    fun lockVault() { if (vaultKey == null && !vaultTemp.exists()) return; vaultKey = null; vaultItems = null; vaultIn = emptyList(); val i = stack.indexOf(Screen.Vault); if (i > 0) while (stack.size > i) stack.removeAt(stack.lastIndex)
+        if (vaultTemp.exists()) coil.Coil.imageLoader(getApplication()).memoryCache?.clear(); CoroutineScope(Dispatchers.IO).launch { vaultTemp.deleteRecursively() } }
+    /** 离开软件一分钟后自动锁上 */
+    private fun leaveVault() { if (vaultKey == null) return; vaultLeft = android.os.SystemClock.elapsedRealtime(); vaultLock?.cancel(); vaultLock = viewModelScope.launch { delay(60_000); lockVault() } }
+    fun backVault() { vaultLock?.cancel(); vaultLock = null; if (vaultLeft > 0 && android.os.SystemClock.elapsedRealtime() - vaultLeft > 60_000) lockVault(); vaultLeft = 0 }
+    fun toVault(l: List<File>) { vaultIn = l; if (Screen.Vault in stack) while (stack.last() != Screen.Vault) stack.removeAt(stack.lastIndex) else push(Screen.Vault) }
+    fun hide(l: List<File>, done: () -> Unit = {}) { val k = vaultKey ?: return; run("正在放进私密文件夹", done = { r: Pair<Int, String?> -> drop(l); loadVault(); message = "已放进 ${r.first} 个文件" + (r.second?.let { "，有的没放进去：$it" } ?: ""); done() }, onError = { loadVault(); false }) { p ->
+        var n = 0; var err: String? = null
+        l.forEach { top -> val fs = if (top.isDirectory) ArrayList<File>().also { o -> Search.walk(top, p) { f -> o += f } } else listOf(top)
+            fs.forEach { f -> try { Vault.put(f, k, com.dm.filemanager.ui.Thumb.small(f), p); n++ } catch (e: Cancelled) { throw e } catch (e: Exception) { err = e.message } }
+            // 只清掉已经搬空的文件夹
+            if (top.isDirectory) top.walkBottomUp().filter { it.isDirectory && it.list()?.isEmpty() == true }.forEach { it.delete() } }
+        n to err } }
+    fun unhide(l: List<Vault.Item>, done: () -> Unit = {}) { val k = vaultKey ?: return; run("正在取出", done = { t: List<File> -> loadVault(); done(); message = if (t.size == 1) "已取出到 " + com.dm.filemanager.ui.pretty(t[0].parentFile!!) else "已取出 ${t.size} 个文件，放回原来的位置" }, onError = { loadVault(); false }) { p -> l.map { Vault.take(it, k, p) } } }
+    fun dropVault(l: List<Vault.Item>, done: () -> Unit = {}) = run("正在彻底删除", done = { n: Int -> loadVault(); message = "已彻底删除 $n 个文件"; done() }) { p -> l.count { p.say(it.name); it.file.delete() } }
+    /** 临时解开给自带的查看器看，锁上时删除 */
+    fun peekVault(l: List<Vault.Item>, at: Int, show: (List<File>, Int) -> Unit) { val k = vaultKey ?: return; run("正在打开", done = { r: List<File> -> if (vaultKey === k) show(r, at.coerceIn(r.indices)) else vaultTemp.deleteRecursively() }) { p ->
+        l.map { i -> val f = File(vaultTemp, i.file.nameWithoutExtension + "/" + i.name); if (!f.isFile || f.length() != i.size) { f.parentFile!!.mkdirs(); Vault.export(i, k, f, p) }; f } } }
+
+    // ---- 自动整理下载 ----
+    val tidyLog = File(app.filesDir, "tidy.json"); val downloads get() = File(roots.firstOrNull()?.second ?: Environment.getExternalStorageDirectory(), "Download")
+    var tidyAuto by mutableStateOf(sp.getBoolean("tidyAuto", false)); private set
+    private var tidyAt = 0L
+    fun switchTidy(on: Boolean) { tidyAuto = on; save { putBoolean("tidyAuto", on) }; TidyJob.plan(getApplication(), on); tidyAt = 0; if (on) tidyNow() }
+    /** 自动整理只动放了一天以上的，正在用的不会突然搬走 */
+    fun tidyNow() { val now = System.currentTimeMillis(); if (!tidyAuto || !granted || now - tidyAt < 10 * 60_000L) return; tidyAt = now
+        viewModelScope.launch { val n = withContext(Dispatchers.IO) { runCatching { Tidy.run(downloads, tidyLog, 86400_000L, true) }.onFailure { Log.add("自动整理", it) }.getOrDefault(0) }; if (n > 0) { message = "已自动整理下载里的 $n 个文件"; refresh() } } }
 
     /** 所有耗时操作都走这里：显示进度、可取消、结束后刷新 */
     fun <T> run(title: String, onError: (Throwable) -> Boolean = { false }, done: (T) -> Unit = {}, block: (Progress) -> T) {
