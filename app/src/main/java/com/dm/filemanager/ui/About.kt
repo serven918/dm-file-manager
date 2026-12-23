@@ -121,7 +121,7 @@ private val SOFTS = listOf(
     } }
 }
 @Composable private fun AppCard(icon: @Composable () -> Unit, n: String, tag: String, d: String, me: Boolean, f: (() -> Unit)?) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-    .background(if (me) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer).then(if (f != null) Modifier.clickable(onClick = f) else Modifier).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    .background(MaterialTheme.colorScheme.surfaceContainer).then(if (me) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(22.dp)) else Modifier).then(if (f != null) Modifier.clickable(onClick = f) else Modifier).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
     icon(); Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Text(n, fontWeight = FontWeight.SemiBold); Text(tag, Modifier.padding(start = 8.dp).background(if (me) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, CircleShape).padding(8.dp, 1.dp), fontSize = 11.sp, color = if (me) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant) }
         Text(d, fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }

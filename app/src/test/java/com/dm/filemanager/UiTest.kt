@@ -112,7 +112,7 @@ class UiTest {
         sc.onActivity { a -> val vm = androidx.lifecycle.ViewModelProvider(a)[MainVM::class.java]; assertNotNull(vm.tryGate("1234")); assertFalse(vm.gateShown); val k = File("../keystore.properties").takeIf { it.exists() }?.readLines()?.firstOrNull { it.startsWith("gate=") }?.substring(5); Assume.assumeNotNull(k); assertNull(vm.tryGate(k!!)) }; wait("接收测试版更新"); shot("27-about-beta") }
     @Test @Config(qualifiers = "+night") fun darkShots() { until { c.onAllNodesWithText("最近文件").fetchSemanticsNodes().isNotEmpty() }; shot("30-d-home"); tool("重复文件"); wait("2 份相同"); shot("31-d-dup"); back(); tool("空间分析"); wait("最大的文件"); shot("32-d-space"); back(); c.onAllNodes(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange))[0].performTouchInput { repeat(5) { swipeDown() } }; c.onNodeWithContentDescription("快传").performClick(); shot("34-d-quick"); back(); tap("内部存储"); wait("笔记.txt"); shot("35-d-list") }
     @Test fun viewers() {
-        tap("内部存储"); tap("笔记.txt"); wait("第一行"); c.onNode(hasSetTextAction()).performTextInput("加一句 "); tap("保存"); until { File(r, "笔记.txt").readText().contains("加一句") }; shot("10-text"); tap("返回")
+        tap("内部存储"); tap("笔记.txt"); wait("第一行"); c.onNode(hasSetTextAction()).performTextInput("加一句 "); tap("保存"); until { File(r, "笔记.txt").readText().contains("加一句") }; shot("10-text"); back()
         tap("资料.zip"); wait("全部解压"); shot("11-zip"); tap("DCIM"); wait("IMG_01.png"); tap("全部解压"); until { File(r, "资料/DCIM/IMG_01.png").exists() }
         repeat(2) { c.runOnUiThread { sc.onActivity { it.onBackPressedDispatcher.onBackPressed() } }; until { true } }; tap("海边.png"); shot("12-image")
     }
@@ -145,4 +145,9 @@ class UiTest {
         c.runOnUiThread { Locked.svc = null; Locked.state = Locked.St.OFF; while (v.stack.size > 1) v.back(); v.push(Screen.Settings) }; wait("备份设置"); shot("71-settings"); tap("备份设置"); until { File(r, "Download/DM备份").list()?.isNotEmpty() == true } }
     @Test fun widget() { val a = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>(); sc.onActivity { x -> val w = Widget.views(a).apply(x, android.widget.FrameLayout(x)); val W = 1000; val H = 330; w.measure(android.view.View.MeasureSpec.makeMeasureSpec(W, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(H, android.view.View.MeasureSpec.EXACTLY)); w.layout(0, 0, W, H); val b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888); w.draw(android.graphics.Canvas(b)); File("build/shots/72-widget.png").outputStream().use { o -> b.compress(Bitmap.CompressFormat.PNG, 90, o) } }
         val v = vm(); c.runOnUiThread { v.jump("quick") }; assertEquals(Screen.Quick, v.stack.last()) }
+    /** 各页面样子：首页下半截、双栏、网格、护眼绿 */
+    private fun looks(k: String) { val v = vm(); until { v.recent.isNotEmpty() }; shot("80$k-home"); c.onNodeWithText("回收站").performScrollTo(); shot("81$k-home2"); c.runOnUiThread { v.openDir(r); v.newTab(v.panes[0]); v.toggleGrid() }; wait("DCIM"); shot("82$k-grid"); c.runOnUiThread { v.closeTab(v.panes[0], 0); v.toggleGrid(); v.toggleDual() }; wait("点左边的文件夹"); tap("DCIM"); wait("IMG_01.png"); shot("83$k-dual"); c.runOnUiThread { v.toggleDual() } }
+    @Test fun looksLight() = looks("a")
+    @Test @Config(qualifiers = "+night") fun looksDark() = looks("b")
+    @Test fun looksGreen() { val v = vm(); c.runOnUiThread { v.pickStyle("green") }; looks("c"); c.runOnUiThread { v.pickStyle("auto") } }
 }

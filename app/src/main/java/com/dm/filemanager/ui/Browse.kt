@@ -16,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.Brush
@@ -40,7 +41,7 @@ val LocalTop = staticCompositionLocalOf { true }
     LaunchedEffect(secret) { act?.window?.let { if (secret) it.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) else it.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) } }
     LaunchedEffect(vm.message) { vm.message?.let { vm.message = null; bar.showSnackbar(it) } }
     LaunchedEffect(Pc.changes) { if (Pc.changes > 0) vm.refresh() }
-    Surface(Modifier.fillMaxSize()) { Box {
+    Surface(Modifier.fillMaxSize()) { Box(Modifier.background(backdrop())) {
         if (!vm.granted) Welcome(ask) else {
             BackHandler(vm.stack.size > 1) { vm.back() }
             val focus = androidx.compose.ui.platform.LocalFocusManager.current; LaunchedEffect(vm.stack.size) { focus.clearFocus() }
@@ -56,8 +57,8 @@ val LocalTop = staticCompositionLocalOf { true }
             } } } }
         }
         if (vm.granted) { QuickCards(vm); UpdateDialog(vm) }
-        SnackbarHost(bar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 84.dp))
-        vm.job?.let { j -> AlertDialog(onDismissRequest = {}, title = { Text(j.title) }, text = { Column { LinearProgressIndicator(Modifier.fillMaxWidth()); Spacer(Modifier.height(12.dp)); Text(j.text.ifEmpty { "请稍等…" }, maxLines = 3, overflow = TextOverflow.Ellipsis) } },
+        SnackbarHost(bar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 84.dp)) { Snackbar(it, Modifier.padding(horizontal = 8.dp), shape = RoundedCornerShape(18.dp), containerColor = Color(0xF2272B33), contentColor = Color.White) }
+        vm.job?.let { j -> AlertDialog(onDismissRequest = {}, title = { Text(j.title, fontSize = 20.sp, fontWeight = FontWeight.Bold) }, text = { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(38.dp), strokeWidth = 4.dp); Text(j.text.ifEmpty { "请稍等…" }, Modifier.padding(start = 18.dp), lineHeight = 21.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) } },
             confirmButton = { TextButton({ j.cancelled = true }) { Text("取消") } }) }
     } }
 }
@@ -74,13 +75,13 @@ val LocalTop = staticCompositionLocalOf { true }
     LazyColumn(Modifier.fillMaxSize().systemBarsPadding(), contentPadding = PaddingValues(14.dp, 10.dp, 14.dp, 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             AppIcon(38.dp); Column(Modifier.weight(1f).padding(start = 11.dp)) { Text("DM文件管理器", fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1); Text("v" + BuildConfig.VERSION_NAME, fontSize = 11.5.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            IconButton({ vm.push(Screen.Quick) }) { Icon(IcSwap, "快传", Modifier.size(25.dp), tint = MaterialTheme.colorScheme.primary) }
-            IconButton({ vm.push(Screen.MyApps) }) { Icon(IcApps, "我的软件", Modifier.size(23.dp)) }
-            IconButton({ vm.push(Screen.About) }) { BadgedBox({ if (vm.update != null) Badge() }) { Icon(Icons.Outlined.Info, "关于") } } } }
-        item { Row(Modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer).clickable { vm.push(Screen.Find(null, null)) }.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundBtn(IcSwap, "快传", tint = MaterialTheme.colorScheme.primary) { vm.push(Screen.Quick) }
+            RoundBtn(IcApps, "我的软件", Modifier.padding(start = 8.dp)) { vm.push(Screen.MyApps) }
+            Box { RoundBtn(Icons.Outlined.Info, "关于", Modifier.padding(start = 8.dp)) { vm.push(Screen.About) }; if (vm.update != null) Badge(Modifier.align(Alignment.TopEnd).padding(3.dp)) } } }
+        item { Row(Modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(raised()).clickable { vm.push(Screen.Find(null, null)) }.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.Search, "搜索", tint = MaterialTheme.colorScheme.onSurfaceVariant); Text("搜索文件名、类型或内容", Modifier.padding(start = 12.dp), fontSize = 14.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
         items(vm.roots) { (name, d) -> val v = remember(vm.version, d) { d.totalSpace to d.freeSpace }; val used = if (v.first > 0) 1f - v.second.toFloat() / v.first else 0f
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(grad).clickable { vm.openDir(d) }.padding(20.dp, 18.dp)) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(grad).drawBehind { drawCircle(Color(0x14FFFFFF), size.height * 0.75f, androidx.compose.ui.geometry.Offset(size.width * 0.98f, size.height * 0.05f)); drawCircle(Color(0x0FFFFFFF), size.height * 0.6f, androidx.compose.ui.geometry.Offset(size.width * 0.72f, size.height * 1.15f)) }.clickable { vm.openDir(d) }.padding(20.dp, 18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(name, color = Color.White, fontSize = 15.sp); Text("还剩 " + size(v.second), Modifier.padding(top = 2.dp), color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold); Text("已用 ${size(v.first - v.second)}，共 ${size(v.first)}", color = Color(0xE6FFFFFF), fontSize = 12.5.sp) }
                     Box(contentAlignment = Alignment.Center) { CircularProgressIndicator({ used }, Modifier.size(70.dp), color = Color.White, trackColor = Color(0x40FFFFFF), strokeWidth = 7.dp, gapSize = 0.dp); Text("${(used * 100).toInt()}%", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp) } }
                 Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("浏览文件" to { vm.openDir(d) }, "空间分析" to { vm.push(Screen.Space) }, "清理" to { vm.push(Screen.Junk) }).forEach { (t, f) -> Text(t, Modifier.clip(CircleShape).background(Color(0x33FFFFFF)).clickable(onClick = f).padding(15.dp, 7.dp), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium) } }
@@ -96,15 +97,12 @@ val LocalTop = staticCompositionLocalOf { true }
             LazyRow(contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) { val l = vm.recent.take(12); items(l, key = { it.path }) { f -> Tile(f, false, Modifier.size(92.dp), { openFile(c, f, vm, l) }) { vm.push(Screen.Recent) } } }
         } }
         item { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { Head("工具")
-            @Composable fun T(i: ImageVector, col: Color, t: String, s: String, to: Screen, m: Modifier) = Row(m.clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainer).clickable { vm.push(to) }.padding(13.dp, 13.dp), verticalAlignment = Alignment.CenterVertically) { Circle(i, col, 42.dp); Column(Modifier.padding(start = 12.dp)) { Text(t, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1); Text(s, fontSize = 11.5.sp, lineHeight = 15.sp, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
-            T(IcPc, Color(0xFF2E86C9), "电脑连接", if (Pc.url != null) "已开启，点开看网址和密码" else "在电脑浏览器里查看、上传、下载、删除手机文件", Screen.Pc, Modifier.fillMaxWidth())
-            T(IcLock, Color(0xFF3F51B5), "私密文件夹", "加密保存，用密码或指纹打开", Screen.Vault, Modifier.fillMaxWidth())
-            listOf(listOf(listOf(IcImage, Color(0xFFE0457B), "照片清理", "相似、模糊、旧截图", Screen.Photos), listOf(IcSweep, Color(0xFF0F9D85), "垃圾清理", "缓存和空文件夹", Screen.Junk)),
-                listOf(listOf(IcPie, Color(0xFF8B4FD6), "空间分析", "什么最占地方", Screen.Space), listOf(IcCopy, Color(0xFFD9822B), "重复文件", "看图挑着删", Screen.Duplicates)),
-                listOf(listOf(Icons.Default.Build, Color(0xFF7A5AE0), "图片工具", "合成PDF、压缩", Screen.Kit), listOf(IcCloud, Color(0xFF2F9E44), "照片备份", "备份到电脑、U盘", Screen.Backup)),
-                listOf(listOf(IcDown, Color(0xFF0E8FB3), "整理下载", if (vm.tidyAuto) "自动整理已开启" else "按类型分文件夹", Screen.Tidy), listOf(IcFolder, Color(0xFFE8A317), "应用文件夹", "大小和可删文件", Screen.AppDirs)),
-                listOf(listOf(IcApps, Color(0xFF5E9E12), "应用管理", "卸载、提取APK", Screen.Apps), listOf(Icons.Default.Delete, Color(0xFF6B7684), "回收站", "还原或清空", Screen.Trash))).forEach { r ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { r.forEach { x -> T(x[0] as ImageVector, x[1] as Color, x[2] as String, x[3] as String, x[4] as Screen, Modifier.weight(1f)) } } }
+            @Composable fun T(i: ImageVector, col: Color, t: String, s: String, to: Screen, m: Modifier) = Column(m.clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surfaceContainer).clickable { vm.push(to) }.padding(16.dp, 15.dp)) { Circle(i, col, 42.dp); Text(t, Modifier.padding(top = 11.dp), fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1); Text(s, Modifier.padding(top = 1.dp), fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { T(IcPc, Color(0xFF2E86C9), "电脑连接", if (Pc.url != null) "已开启" else "用电脑管理手机", Screen.Pc, Modifier.weight(1f)); T(IcLock, Color(0xFF3F51B5), "私密文件夹", "密码或指纹打开", Screen.Vault, Modifier.weight(1f)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { T(IcCloud, Color(0xFF2F9E44), "照片备份", "备份到电脑、U 盘", Screen.Backup, Modifier.weight(1f)); T(Icons.Default.Build, Color(0xFF7A5AE0), "图片工具", "合成 PDF、压缩", Screen.Kit, Modifier.weight(1f)) }
+            @Composable fun G(h: String, l: List<Triple<ImageVector, Color, Pair<String, Screen>>>) = Panel { Text(h, Modifier.padding(18.dp, 14.dp, 18.dp, 4.dp), fontSize = 16.sp, fontWeight = FontWeight.Bold); Row(Modifier.padding(6.dp, 0.dp, 6.dp, 10.dp)) { l.forEach { (i, col, x) -> Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable { vm.push(x.second) }.padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) { Soft(i, col); Text(x.first, Modifier.padding(top = 7.dp), fontSize = 13.sp, maxLines = 1) } } } }
+            G("清理空间", listOf(Triple(IcImage, Color(0xFFE0457B), "照片清理" to Screen.Photos), Triple(IcSweep, Color(0xFF0F9D85), "垃圾清理" to Screen.Junk), Triple(IcCopy, Color(0xFFD9822B), "重复文件" to Screen.Duplicates), Triple(IcPie, Color(0xFF8B4FD6), "空间分析" to Screen.Space)))
+            G("文件和应用", listOf(Triple(IcDown, Color(0xFF0E8FB3), "整理下载" to Screen.Tidy), Triple(IcFolder, Color(0xFFE8A317), "应用文件夹" to Screen.AppDirs), Triple(IcApps, Color(0xFF5E9E12), "应用管理" to Screen.Apps), Triple(Icons.Default.Delete, Color(0xFF6B7684), "回收站" to Screen.Trash)))
         } }
     }
 }
@@ -118,11 +116,12 @@ val LocalTop = staticCompositionLocalOf { true }
 
 @Composable private fun Browser(vm: MainVM) {
     val pane = vm.panes[vm.active]; val t = pane.tab; var menu by remember { mutableStateOf("") }; var dlg by remember { mutableStateOf("") }
-    Scaffold(topBar = { Column(Modifier.background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Scaffold(containerColor = Color.Transparent, topBar = { Column(Modifier.statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (t.selected.isEmpty()) {
-                IconButton({ while (vm.stack.last() != Screen.Home) vm.stack.removeAt(vm.stack.lastIndex) }) { Icon(Icons.Default.Home, "首页") }
-                Text(vm.roots.firstOrNull { it.second == t.dir }?.first ?: t.dir.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                RoundBtn(Icons.Default.Home, "首页") { while (vm.stack.last() != Screen.Home) vm.stack.removeAt(vm.stack.lastIndex) }
+                Text(vm.roots.firstOrNull { it.second == t.dir }?.first ?: t.dir.name, Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.clip(CircleShape).background(raised()).height(42.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ vm.push(Screen.Find(null, t.dir)) }) { Icon(Icons.Default.Search, "搜索") }
                 IconButton({ vm.toggleGrid() }) { Icon(if (vm.grid) IcRows else IcGrid, if (vm.grid) "列表显示" else "网格显示", Modifier.size(if (vm.grid) 24.dp else 19.dp)) }
                 Box { IconButton({ menu = "sort" }) { Icon(IcSort, "排序") }
@@ -133,10 +132,10 @@ val LocalTop = staticCompositionLocalOf { true }
                         M("新建文件夹") { dlg = "dir" }; M("新建文本文件") { dlg = "file" }
                         M(if (vm.dual) "关闭双栏" else "双栏显示") { vm.toggleDual() }; M("新建标签页") { vm.newTab(pane) }
                         M(if (t.dir in vm.marks) "取消收藏" else "收藏这个文件夹") { vm.toggleMark(t.dir) }; M(if (vm.hidden) "不显示隐藏文件" else "显示隐藏文件") { vm.toggleHidden() }; M("刷新") { vm.refresh() }
-                    } }
+                    } } }
             } else {
-                IconButton({ t.selected.clear() }) { Icon(Icons.Default.Close, "取消选择") }
-                Text("已选 ${t.selected.size} 项", Modifier.weight(1f), fontSize = 18.sp)
+                RoundBtn(Icons.Default.Close, "取消选择") { t.selected.clear() }
+                Text("已选 ${t.selected.size} 项", Modifier.weight(1f).padding(horizontal = 12.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 TextButton({ if (t.selected.size == t.files.size) t.selected.clear() else { t.selected.clear(); t.selected.addAll(t.files) } }) { Text("全选") }
             }
         } } },
@@ -160,8 +159,8 @@ val LocalTop = staticCompositionLocalOf { true }
     val pane = vm.panes[i]; val t = pane.tab; val c = LocalContext.current; val on = !vm.dual || vm.active == i
     Column(m.fillMaxHeight()) {
         if (pane.tabs.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp)) {
-            pane.tabs.forEachIndexed { k, x -> InputChip(k == pane.index, { vm.active = i; pane.index = k }, { Text((vm.roots.firstOrNull { it.second == x.dir }?.first ?: x.dir.name).take(10)) }, Modifier.padding(horizontal = 3.dp),
-                trailingIcon = { Icon(Icons.Default.Close, "关闭标签页", Modifier.size(18.dp).clickable { vm.closeTab(pane, k) }) }) }
+            pane.tabs.forEachIndexed { k, x -> FilterChip(k == pane.index, { vm.active = i; pane.index = k }, { Text((vm.roots.firstOrNull { it.second == x.dir }?.first ?: x.dir.name).take(10)) }, Modifier.padding(horizontal = 3.dp),
+                trailing = { Icon(Icons.Default.Close, "关闭标签页", Modifier.padding(start = 6.dp).size(18.dp).clip(CircleShape).clickable { vm.closeTab(pane, k) }) }) }
         }
         Crumbs(vm, t, on) { vm.active = i; vm.go(t, it) }
         val right = vm.panes[1].tab.dir
@@ -191,6 +190,8 @@ val LocalTop = staticCompositionLocalOf { true }
     val (rn, r) = vm.roots.filter { Roots.inside(t.dir, it.second) }.maxByOrNull { it.second.path.length } ?: return
     val parts = generateSequence(t.dir) { if (it == r) null else it.parentFile }.toList().reversed(); val st = rememberScrollState()
     LaunchedEffect(t.dir, st.maxValue) { st.scrollTo(st.maxValue) }
+    // 在最外层时，路径和标题一样，改成显示有多少东西
+    if (parts.size == 1 && !vm.dual) { val n = remember(t.files) { t.files.count { it.isDirectory } }; if (t.files.isNotEmpty()) Text("$n 个文件夹，${t.files.size - n} 个文件", Modifier.padding(20.dp, 4.dp, 20.dp, 8.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); return }
     Row(Modifier.fillMaxWidth().background(if (on && vm.dual) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent).horizontalScroll(st).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         parts.forEachIndexed { i, d -> if (i > 0) Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(if (d == r) rn else d.name, Modifier.clickable { go(d) }.padding(8.dp, 9.dp), fontSize = 13.sp, maxLines = 1, color = if (i == parts.lastIndex) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary) }

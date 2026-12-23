@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.layout.ContentScale
@@ -72,6 +73,11 @@ val IcSort = icon("M3,18h6v-2H3v2zM3,6v2h18V6H3zM3,13h12v-2H3v2z")
 val IcPc = icon("M20,18c1.1,0 2,-0.9 2,-2V6c0,-1.1 -0.9,-2 -2,-2H4C2.9,4 2,4.9 2,6v10c0,1.1 0.9,2 2,2H0v2h24v-2h-4zM4,6h16v10H4V6z")
 
 val IcCloud = icon("M19.35,10.04C18.67,6.59 15.64,4 12,4 9.11,4 6.6,5.64 5.35,8.04 2.34,8.36 0,10.91 0,14c0,3.31 2.69,6 6,6h13c2.76,0 5,-2.24 5,-5 0,-2.64 -2.05,-4.78 -4.65,-4.96zM14,13v4h-4v-4H7l5,-5 5,5h-3z")
+val IcCamera = icon("M12,9.2a3.2,3.2 0,1 0,0.001 0zM9,2L7.17,4H4c-1.1,0 -2,0.9 -2,2v12c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V6c0,-1.1 -0.9,-2 -2,-2h-3.17L15,2H9zM12,17.5c-2.76,0 -5,-2.24 -5,-5s2.24,-5 5,-5 5,2.24 5,5 -2.24,5 -5,5z")
+val IcMic = icon("M12,14c1.66,0 2.99,-1.34 2.99,-3L15,5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11H5c0,3.41 2.72,6.23 6,6.72V21h2v-3.28c3.28,-0.48 6,-3.3 6,-6.72h-1.7z")
+val IcShare = icon("M18,16.08c-0.76,0 -1.44,0.3 -1.96,0.77L8.91,12.7c0.05,-0.23 0.09,-0.46 0.09,-0.7s-0.04,-0.47 -0.09,-0.7l7.05,-4.11c0.54,0.5 1.25,0.81 2.04,0.81 1.66,0 3,-1.34 3,-3s-1.34,-3 -3,-3 -3,1.34 -3,3c0,0.24 0.04,0.47 0.09,0.7L8.04,9.81C7.5,9.31 6.79,9 6,9c-1.66,0 -3,1.34 -3,3s1.34,3 3,3c0.79,0 1.5,-0.31 2.04,-0.81l7.12,4.16c-0.05,0.21 -0.08,0.43 -0.08,0.65 0,1.61 1.31,2.92 2.92,2.92s2.92,-1.31 2.92,-2.92 -1.31,-2.92 -2.92,-2.92z")
+val IcInfo = icon("M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM13,17h-2v-6h2v6zM13,9h-2V7h2v2z")
+val IcOut = icon("M19,19H5V5h7V3H5c-1.11,0 -2,0.9 -2,2v14c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2v-7h-2v7zM14,3v2h3.59l-9.83,9.83 1.41,1.41L19,6.41V10h2V3h-7z")
 val IcSwap = icon("M6.99,11L3,15l3.99,4v-3H14v-2H6.99v-3zM21,9l-3.99,-4v3H10v2h7.01v3L21,9z")
 val IcDown = icon("M19,9h-4V3H9v6H5l7,7 7,-7zM5,18v2h14v-2H5z")
 val IcImage = icon("M21,19V5c0,-1.1 -0.9,-2 -2,-2H5c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2zM8.5,13.5l2.5,3.01L14.5,12l4.5,6H5l3.5,-4.5z")
@@ -104,7 +110,7 @@ fun Kind.glyph() = when (this) { Kind.IMAGE -> IcImage; Kind.VIDEO -> IcVideo; K
 /** PDF 第一页、安装包图标、歌曲封面 */
 object Thumb {
     /** 图片、视频的小预览图，跟着文件一起加密保存 */
-    fun small(f: File): ByteArray? = runCatching { val k = Kind.of(f.name); val n = 320
+    fun small(f: File): ByteArray? = runCatching { val k = Kind.of(f.name); val n = 400
         val b: android.graphics.Bitmap = when (k) {
             Kind.IMAGE -> { val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }; android.graphics.BitmapFactory.decodeFile(f.path, o); var s = 1; while (minOf(o.outWidth, o.outHeight) / (s * 2) >= n) s *= 2
                 val x = android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = s }) ?: return null
@@ -135,27 +141,27 @@ object Thumb {
         if (own) { val b by produceState(Thumb.peek(f), f) { if (value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Thumb.load(c, f) } }
             b?.let { Image(it.asImageBitmap(), null, if (e == "apk") Modifier.fillMaxSize(0.72f) else Modifier.fillMaxSize(), contentScale = if (e == "apk") ContentScale.Fit else ContentScale.Crop, alignment = Alignment.TopCenter) } }
         if (words && isText(f.name)) { val t by produceState("", f) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { f.inputStream().use { i -> val b = ByteArray(600); val n = i.read(b).coerceAtLeast(0); Search.decode(b.copyOf(n)).let { x -> if (x.second == Charsets.UTF_8) x.first else String(b, 0, n, if (Search.isUtf8(b.copyOf((n - 3).coerceAtLeast(0))) || Search.isUtf8(b.copyOf((n - 2).coerceAtLeast(0))) || Search.isUtf8(b.copyOf((n - 1).coerceAtLeast(0)))) Charsets.UTF_8 else x.second) } } }.getOrDefault("") } }
-            if (t.isNotBlank()) Text(t, Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(8.dp), fontSize = 9.sp, lineHeight = 12.sp, overflow = TextOverflow.Clip) }
+            if (t.isNotBlank()) Text(t, Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f).compositeOver(MaterialTheme.colorScheme.surfaceContainer)).padding(8.dp), fontSize = 9.sp, lineHeight = 12.sp, overflow = TextOverflow.Clip) }
         if (kind == Kind.IMAGE || kind == Kind.VIDEO) { var ok by remember(f) { mutableStateOf(false) }
-            AsyncImage(ImageRequest.Builder(c).data(f).size(400).build(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onSuccess = { ok = true })
+            AsyncImage(ImageRequest.Builder(c).data(ThumbOf(f)).size(400).build(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onSuccess = { ok = true })
             if (ok && kind == Kind.VIDEO) Icon(IcVideo, null, Modifier.size(glyph).background(Color(0x99000000), androidx.compose.foundation.shape.CircleShape).padding(glyph * 0.12f), tint = Color.White) }
     }
 }
 
 @Composable fun FileIcon(f: File, dir: Boolean, s: Dp) =
-    if (dir) Box(Modifier.size(s), Alignment.Center) { Image(FolderArt, null, Modifier.size(s)) }
+    if (dir) Box(Modifier.size(s), Alignment.Center) { Image(FolderArt, null, Modifier.size(s)); remember(f) { hint(f)?.glyph }?.let { Icon(it, null, Modifier.offset(y = s * 0.09f).size(s * 0.32f), tint = Color(0xFFB87400)) } }
     else Preview(f, Modifier.size(s).clip(RoundedCornerShape(s * 0.24f)), s * 0.46f)
 
 /** check 不为空时，右边一直显示勾选框，点勾选框选中，点其他地方照常打开 */
 @Composable fun FileRow(f: File, selected: Boolean, dense: Boolean, showPath: Boolean, onClick: () -> Unit, check: (() -> Unit)? = null, bytes: Long? = null, edge: Int = -1, mark: Boolean = false, tag: String? = null, onLong: () -> Unit) {
-    val dir = remember(f) { f.isDirectory }; val vis = !dense && !dir && Kind.of(f.name).let { it == Kind.IMAGE || it == Kind.VIDEO }
+    val dir = remember(f) { f.isDirectory }
     val kids by produceState(-1, f, f.lastModified()) { if (dir && !dense && bytes == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { f.list()?.size ?: -1 } }
-    val info = remember(f, f.lastModified(), bytes, kids) { (if (dir && bytes == null) (if (kids >= 0) "$kids 项  ·  " else "") else size(bytes ?: f.length()) + "  ·  ") + (if (showPath) pretty(f.parentFile!!) else timeFmt.format(Date(f.lastModified()))) }
+    val info = remember(f, f.lastModified(), bytes, kids) { (if (dir) hint(f)?.let { it.name + "  ·  " } ?: "" else "") + (if (dir && bytes == null) (if (kids >= 0) "$kids 项  ·  " else "") else size(bytes ?: f.length()) + "  ·  ") + (if (showPath) pretty(f.parentFile!!) else timeFmt.format(Date(f.lastModified()))) }
     // edge：在卡片里的位置，1 第一行，2 最后一行，3 只有一行，0 中间，-1 不用卡片
-    val r = 20.dp; val shape = RoundedCornerShape(topStart = if (edge and 1 == 1 && edge > 0) r else 0.dp, topEnd = if (edge and 1 == 1 && edge > 0) r else 0.dp, bottomStart = if (edge and 2 == 2 && edge > 0) r else 0.dp, bottomEnd = if (edge and 2 == 2 && edge > 0) r else 0.dp)
-    Row(Modifier.fillMaxWidth().then(if (edge >= 0) Modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainer) else Modifier).background(if (selected || mark) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+    val edges = if (edge >= 0) Modifier.cardRow(edge and 1 == 1, edge and 2 == 2, selected || mark, if (dense) 50.dp else 78.dp, if (dense) 16.dp else 22.dp) else Modifier.fillMaxWidth().background(if (selected || mark) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+    Row(edges
         .combinedClickable(onClick = onClick, onLongClick = onLong).padding(horizontal = if (dense) 8.dp else 16.dp, vertical = if (dense) 7.dp else 9.dp), verticalAlignment = Alignment.CenterVertically) {
-        FileIcon(f, dir, if (dense) 34.dp else if (vis) 54.dp else 46.dp)
+        FileIcon(f, dir, if (dense) 34.dp else 48.dp)
         Spacer(Modifier.width(if (dense) 8.dp else 14.dp))
         Column(Modifier.weight(1f)) {
             Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = if (dense) 13.sp else 15.5.sp, lineHeight = if (dense) 16.sp else 20.sp)
@@ -194,8 +200,8 @@ object Thumb {
 val IcCheck = icon("M9,16.2L4.8,12l-1.4,1.4L9,19 21,7l-1.4,-1.4L9,16.2z")
 
 @Composable fun Page(title: String, vm: MainVM, actions: @Composable RowScope.() -> Unit = {}, bottom: @Composable () -> Unit = {}, body: @Composable () -> Unit) =
-    Scaffold(topBar = { TopAppBar(title = { Text(title, Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 21.sp, fontWeight = FontWeight.Bold) },
-        navigationIcon = { IconButton({ vm.back() }, Modifier.padding(start = 8.dp, end = 4.dp).size(42.dp).background(MaterialTheme.colorScheme.surfaceContainer, androidx.compose.foundation.shape.CircleShape)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", Modifier.size(22.dp)) } }, actions = actions) }, bottomBar = bottom) { p -> Box(Modifier.padding(p).fillMaxSize()) { body() } }
+    Scaffold(containerColor = Color.Transparent, topBar = { TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent), title = { Text(title, Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 21.sp, fontWeight = FontWeight.Bold) },
+        navigationIcon = { RoundBtn(Icons.AutoMirrored.Filled.ArrowBack, "返回", Modifier.padding(start = 8.dp, end = 4.dp)) { vm.back() } }, actions = actions) }, bottomBar = bottom) { p -> Box(Modifier.padding(p).fillMaxSize()) { body() } }
 
 @Composable fun Empty(t: String, i: ImageVector = IcFolder) = Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
     Box(Modifier.size(92.dp).background(MaterialTheme.colorScheme.secondaryContainer, androidx.compose.foundation.shape.CircleShape), Alignment.Center) { Icon(i, null, Modifier.size(42.dp), tint = MaterialTheme.colorScheme.primary) }

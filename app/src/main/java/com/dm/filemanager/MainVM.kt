@@ -99,7 +99,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     fun switchBeta(on: Boolean) { betaOn = on; Update.beta = on; upJob?.cancel(); update = null; up = Up.IDLE; save { putBoolean("upBeta", on) }; checkUpdate() }
     private fun loadRecent() = viewModelScope.launch { recent = withContext(Dispatchers.IO) { runCatching { queryRecent(200) }.getOrDefault(emptyList()) } }
     private fun queryRecent(n: Int): List<File> {
-        if (testRoots != null) { val l = ArrayList<File>(); roots.forEach { Search.walk(it.second, Progress(), false) { f -> l += f } }; return l.sortedByDescending { it.lastModified() }.take(n) }
+        if (testRoots != null) { val l = ArrayList<File>(); roots.forEach { Search.walk(it.second, Progress(), false) { f -> if (Kind.of(f.name) != Kind.OTHER && "/Android/" !in f.path) l += f } }; return l.sortedByDescending { it.lastModified() }.take(n) }
         val out = ArrayList<File>(); val col = android.provider.MediaStore.Files.FileColumns.DATA
         getApplication<Application>().contentResolver.query(android.provider.MediaStore.Files.getContentUri("external"), arrayOf(col), null, null, android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED + " DESC")?.use { c ->
             while (c.moveToNext() && out.size < n) { val f = File(c.getString(0) ?: continue)
@@ -252,7 +252,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     fun hide(l: List<File>, done: () -> Unit = {}) { val k = vaultKey ?: return; run("正在放进私密文件夹", done = { r: Pair<Int, String?> -> drop(l); loadVault(); message = "已放进 ${r.first} 个文件" + (r.second?.let { "，有的没放进去：$it" } ?: ""); done() }, onError = { loadVault(); false }) { p ->
         var n = 0; var err: String? = null
         l.forEach { top -> val fs = if (top.isDirectory) ArrayList<File>().also { o -> Search.walk(top, p) { f -> o += f } } else listOf(top)
-            fs.forEach { f -> try { Vault.put(f, k, com.dm.filemanager.ui.Thumb.small(f), p); n++ } catch (e: Cancelled) { throw e } catch (e: Exception) { err = e.message } }
+            fs.forEach { f -> try { com.dm.filemanager.ui.ThumbCache.forget(getApplication(), f); Vault.put(f, k, com.dm.filemanager.ui.Thumb.small(f), p); n++ } catch (e: Cancelled) { throw e } catch (e: Exception) { err = e.message } }
             // 只清掉已经搬空的文件夹
             if (top.isDirectory) top.walkBottomUp().filter { it.isDirectory && it.list()?.isEmpty() == true }.forEach { it.delete() } }
         n to err } }

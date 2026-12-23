@@ -133,14 +133,14 @@ import java.util.Date
     val whole = tab == 0 && sim.orEmpty().any { g -> g.all { it in sel } }; val bytes = remember(sel) { sel.sumOf { it.length() } }
     Page("照片清理", vm, { if (tab != 0 && !cur.isNullOrEmpty()) TextButton({ sel = if (sel.size == cur.size) emptySet() else cur.toSet() }) { Text("全选") } }, { if (sel.isNotEmpty()) DeleteBar(sel.size, bytes, if (whole) "每组至少要留一张" else null) { ask = true } }) { Column {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("相似照片", "模糊照片", "旧截图", "大视频").forEachIndexed { i, n -> val k = if (i == 0) sim?.size else lists[i]?.size
-            FilterChip(tab == i, { tab = i; sel = emptySet() }, { Text(n + if (k != null) " $k" else "") }, shape = CircleShape) } }
+            FilterChip(tab == i, { tab = i; sel = emptySet() }, { Text(n + if (k != null) " $k" else "") }) } }
         when {
             cur == null && err != null -> Empty(err!!, IcImage)
             cur == null -> Wait(if (step.second > 0) "正在分析照片 ${step.first} / ${step.second}\n第一次会慢一些，可以先看“旧截图”和“大视频”" else "正在查找…")
             cur.isEmpty() -> Empty(listOf("没有相似的照片", "没有明显模糊的照片", "没有 30 天前的截图", "没有超过 100 MB 的视频")[tab], IcImage)
             tab == 0 -> LazyColumn(contentPadding = PaddingValues(12.dp, 6.dp, 12.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { Column(Modifier.padding(horizontal = 8.dp)) { Text("看起来差不多的照片。点图片放大比较，点右上角圆圈选要删的。", fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FilledTonalButton({ sel = sim!!.flatMap { it.drop(1) }.toSet() }, Modifier.padding(top = 6.dp)) { Text("每组只留第一张") } } }
+                    FilledTonalButton({ sel = sim!!.flatMap { it.drop(1) }.toSet() }, Modifier.padding(top = 6.dp), colors = ButtonDefaults.filledTonalButtonColors(containerColor = raised(), contentColor = MaterialTheme.colorScheme.primary)) { Text("每组只留第一张") } } }
                 items(sim!!, key = { it[0].path }) { g -> Panel { Text("${g.size} 张相似", Modifier.padding(18.dp, 14.dp, 18.dp, 8.dp), fontWeight = FontWeight.SemiBold)
                     LazyRow(contentPadding = PaddingValues(14.dp, 0.dp, 14.dp, 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(g, key = { it.path }) { f -> Pick(f, f in sel, Modifier.size(132.dp), if (f == g[0]) "建议留" else null, { t(f) }) { openFile(c, f, vm, g) } } } } } }
             else -> Column { Text(listOf("", "可能拍糊了，最糊的排在前面。机器判断会有错，删之前点开看看。", "30 天以前的截图，最旧的排在前面。", "超过 100 MB 的视频，最大的排在前面。")[tab], Modifier.padding(20.dp, 6.dp), fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

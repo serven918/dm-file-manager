@@ -86,4 +86,9 @@ class NewTest {
         fails { Settings.load(ctx, "{}") }; fails { Settings.load(ctx, "乱") }; sp.edit().clear().commit(); Settings.load(ctx, """{"app":"DM-files","set":{"grid":"x","sort":99,"style":"??","marks":"no","other":true}}"""); assertTrue(sp.all.isEmpty()) }
     @Test fun pickApps() { fun j(vararg n: String) = org.json.JSONArray(n.map { org.json.JSONObject().put("name", it) }).toString()
         assertEquals("CallTranscript-v3.10.apk", Update.pick(j("CallTranscript-v3.2.apk", "CallTranscript-v3.10.apk", "x.txt"), "CallTranscript-v", "apk")); assertEquals("DM-player-1.49.51.apk", Update.pick(j("DM-player-Setup-1.49.51.exe", "DM-player-1.49.51.apk"), "DM-player-", "apk")) }
+    /** 小图会存起来、放进私密文件夹前会清掉；软件自己缓存里的文件（私密文件临时解开的）不留小图 */
+    @Test fun thumbs() { val T = com.dm.filemanager.ui.ThumbCache; val a = save(scene(1, w = 4000, h = 3000), "大.jpg", 1000).apply { println("大图 ${length()}"); appendBytes(ByteArray(900_000)) }
+        fun get(f: File): File? { return kotlinx.coroutines.runBlocking { T.get(ctx, f) } }
+        val t = get(a)!!; assertTrue(t.length() < a.length() / 3); val q = BitmapFactory.decodeFile(t.path); assertEquals(400, q.height); val at = t.lastModified(); assertEquals(t, get(a)); assertEquals(at, t.lastModified())
+        T.forget(ctx, a); assertFalse(t.exists()); val inside = File(ctx.cacheDir, "private/x/大.jpg").apply { parentFile!!.mkdirs(); writeBytes(a.readBytes()) }; assertNull(get(inside)); val small = save(scene(2, w = 300, h = 200), "小.jpg", 1000); assertNull(get(small)); assertTrue(File(ctx.cacheDir, "thumbs").list()!!.isEmpty()) }
 }
