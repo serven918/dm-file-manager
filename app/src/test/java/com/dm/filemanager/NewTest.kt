@@ -91,4 +91,14 @@ class NewTest {
         fun get(f: File): File? { return kotlinx.coroutines.runBlocking { T.get(ctx, f) } }
         val t = get(a)!!; assertTrue(t.length() < a.length() / 3); val q = BitmapFactory.decodeFile(t.path); assertEquals(400, q.height); val at = t.lastModified(); assertEquals(t, get(a)); assertEquals(at, t.lastModified())
         T.forget(ctx, a); assertFalse(t.exists()); val inside = File(ctx.cacheDir, "private/x/大.jpg").apply { parentFile!!.mkdirs(); writeBytes(a.readBytes()) }; assertNull(get(inside)); val small = save(scene(2, w = 300, h = 200), "小.jpg", 1000); assertNull(get(small)); assertTrue(File(ctx.cacheDir, "thumbs").list()!!.isEmpty()) }
+    /** 自动备份：没新照片、目标不在、刚点过停止，都不开始；条件齐了才开前台服务；三种时机都安排好 */
+    @Test fun autoBackup() { val u = tmp.newFolder("usb").canonicalFile; val js = ctx.getSystemService(android.app.job.JobScheduler::class.java); val sh = org.robolectric.Shadows.shadowOf(ctx); MainVM.testRoots = listOf("内部存储" to r)
+        try { fun jobs(): Set<Int> { return js.allPendingJobs.map { it.id }.toSet() }
+            val f = File(r, "DCIM/1.jpg").apply { parentFile!!.mkdirs(); writeText("一") }; Backup.set(ctx, Backup.Target("usb", u.path, "U 盘")); AutoBackup.plan(ctx); assertTrue(jobs().isEmpty()); assertFalse(AutoBackup.go(ctx))
+            Backup.auto(ctx, true); AutoBackup.plan(ctx); assertEquals(setOf(72, 73), jobs()); val job = js.getPendingJob(73)!!; assertEquals(2, job.triggerContentUris!!.size); assertTrue(js.getPendingJob(72)!!.isPersisted); while (sh.nextStartedService != null) {}
+            assertTrue(AutoBackup.go(ctx)); val s = sh.nextStartedService; assertEquals("com.dm.filemanager.web.BackupService", s.component!!.className); assertTrue(s.getBooleanExtra("quiet", false))
+            Backup.stopByHand(ctx); assertFalse(AutoBackup.go(ctx)); Backup.unhold(ctx); assertTrue(AutoBackup.go(ctx)); Backup.run(ctx, r, true); assertFalse(AutoBackup.go(ctx)); assertTrue(f.exists()); File(r, "DCIM/2.jpg").writeText("二"); assertTrue(AutoBackup.go(ctx))
+            Backup.set(ctx, Backup.Target("usb", File(tmp.root, "没插").path, "U 盘")); assertFalse(AutoBackup.go(ctx)); UsbIn().onReceive(ctx, android.content.Intent(android.content.Intent.ACTION_MEDIA_MOUNTED)); assertTrue(74 in jobs())
+            Backup.set(ctx, Backup.Target("pc", "pc1", "电脑")); AutoBackup.plan(ctx); assertEquals(android.app.job.JobInfo.NETWORK_TYPE_UNMETERED, js.getPendingJob(72)!!.networkType); Backup.auto(ctx, false); AutoBackup.plan(ctx); assertTrue(jobs().isEmpty()) }
+        finally { MainVM.testRoots = null; Backup.set(ctx, null); Backup.auto(ctx, false) } }
 }

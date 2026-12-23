@@ -71,6 +71,12 @@ object Backup {
             ui.post { running = false; version++; if (!(quiet && !here)) last = if (err == null) (if (ok == 0) "都备份好了，没有新照片" else "备份完成，新增 $ok 个") else "$err" + if (ok > 0) "。这次备份了 $ok 个，还剩 $left 个" else "" } }
         return Result(ok, all - ok, err) }
     fun stop() { stopped = true }
+    /** 用户自己点了停止：6 小时内不再自动开始，免得刚停又来 */
+    fun stopByHand(c: Context) { stop(); sp(c).edit().putLong("hold", System.currentTimeMillis() + 6 * 3600_000L).apply() }
+    fun held(c: Context) = sp(c).getLong("hold", 0) > System.currentTimeMillis()
+    fun unhold(c: Context) { sp(c).edit().remove("hold").apply() }
+    /** U 盘插着，或者电脑在同一个 Wi-Fi 里开着 DM 软件 */
+    fun reachable(c: Context): Boolean { val t = target(c) ?: return false; return if (t.kind == "usb") usb(t) != null else wifi(c) && Quick.locate(t.id) != null }
 }
 /** 设置备份成一个文件，换手机或重装后导入 */
 object Settings {

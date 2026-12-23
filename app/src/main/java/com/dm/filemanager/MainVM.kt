@@ -284,11 +284,13 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     fun deleteLocked(l: List<Locked.Item>, done: () -> Unit) = run("正在彻底删除", done = { n: Int -> message = "已删除 $n 项"; done() }) { p -> var n = 0; l.forEach { p.say(it.name); Locked.delete(it); n++ }; n }
 
     // ---- 备份 ----
-    fun backupNow() { val c = getApplication<Application>(); com.dm.filemanager.web.BackupService.start(c) }
-    /** 插上 U 盘或连着 Wi-Fi 打开软件时，自动接着备份 */
+    fun backupNow() { val c = getApplication<Application>(); Backup.unhold(c); com.dm.filemanager.web.BackupService.start(c) }
+    /** 打开软件时也看一次；真正备份在前台服务里，切走、黑屏都不停 */
     private var backupAt = 0L
-    fun backupAuto() { val c = getApplication<Application>(); val now = System.currentTimeMillis(); if (testRoots != null || !granted || !Backup.auto(c) || Backup.target(c) == null || Backup.running || now - backupAt < 30 * 60_000L) return; backupAt = now
-        val main = roots[0].second; viewModelScope.launch(Dispatchers.IO) { Backup.run(c, main, true) } }
+    fun backupAuto() { val c = getApplication<Application>(); val now = System.currentTimeMillis(); if (testRoots != null || !granted || !Backup.auto(c)) return
+        if (backupAt == 0L) AutoBackup.plan(c); if (now - backupAt < 10 * 60_000L) return; backupAt = now
+        viewModelScope.launch(Dispatchers.IO) { runCatching { AutoBackup.go(c) }.onFailure { Log.add("自动备份", it) } } }
+    fun switchBackup(on: Boolean) { val c = getApplication<Application>(); Backup.auto(c, on); Backup.unhold(c); AutoBackup.plan(c); backupAt = 1; if (on) backupAuto() }
     fun saveSettings() = run("正在备份设置", done = { f: File -> message = "已保存到 " + com.dm.filemanager.ui.pretty(f.parentFile!!) + "/" + f.name }) { val d = File(roots[0].second, "Download/DM备份"); if (!d.isDirectory && !d.mkdirs()) throw java.io.IOException("无法创建文件夹")
         FileOps.unique(d, "文件管理器设置_" + java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date()) + ".json").apply { writeText(Settings.out(getApplication())) } }
     fun loadSettings(c: Context, u: android.net.Uri, done: () -> Unit) = run("正在恢复设置", done = { _: Int -> reload(); message = "设置已恢复"; done() }) { val t = c.contentResolver.openInputStream(u)!!.use { i -> val b = java.io.ByteArrayOutputStream(); val x = ByteArray(8192); while (true) { val n = i.read(x); if (n < 0) break; b.write(x, 0, n); if (b.size() > 1 shl 20) throw java.io.IOException("这不是设置文件") }; b.toString("UTF-8") }; Settings.load(getApplication(), t) }

@@ -30,6 +30,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import androidx.compose.material.icons.filled.MoreVert
 import coil.compose.AsyncImage
 import com.dm.filemanager.*
 import com.dm.filemanager.R
@@ -40,7 +41,10 @@ import java.io.File
 @Composable fun Images(vm: MainVM, s: Screen.Images) {
     val st = rememberPagerState(s.index) { s.files.size }; var zoomed by remember { mutableStateOf(false) }; val c = LocalContext.current; val f = s.files[st.currentPage]
     val dark = LocalDark.current; val view = androidx.compose.ui.platform.LocalView.current
-    DisposableEffect(Unit) { val k = (view.context as? android.app.Activity)?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }; fun set(l: Boolean) { k?.isAppearanceLightStatusBars = l; k?.isAppearanceLightNavigationBars = l }; set(false); onDispose { set(!dark) } }
+    // 黑底上用白色的状态栏、导航键；从这里打开别的页面时换回来
+    val top = LocalTop.current
+    DisposableEffect(top, dark) { val k = (view.context as? android.app.Activity)?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }; fun set(l: Boolean) { k?.isAppearanceLightStatusBars = l; k?.isAppearanceLightNavigationBars = l }; if (top) set(false); onDispose { set(!dark) } }
+    var more by remember { mutableStateOf(false) }; fun carry(move: Boolean) { vm.clip = Clip(listOf(f), move); vm.openDir(vm.roots[0].second); vm.message = "打开要放的文件夹，点“粘贴”" }
     var bars by remember { mutableStateOf(true) }; var dlg by remember { mutableStateOf("") }; val scope = rememberCoroutineScope(); val strip = rememberLazyListState()
     LaunchedEffect(st.currentPage) { strip.animateScrollToItem((st.currentPage - 2).coerceAtLeast(0)) }
     if (dlg == "del") Ask("删除这张图片？", "会放进回收站，可以随时还原。", "删除", true, { dlg = "" }) { vm.trash(listOf(f)) { val rest = s.files - f; vm.stack.removeAt(vm.stack.lastIndex); if (rest.isNotEmpty()) vm.push(Screen.Images(rest, st.currentPage.coerceAtMost(rest.lastIndex))) } }
@@ -62,15 +66,22 @@ import java.io.File
                 if (bad) Text("这张图片打不开", Modifier.align(Alignment.Center), color = Color.White)
             }
         }
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xB3101114)).navigationBarsPadding())
         if (bars) {
-            Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent))).statusBarsPadding().padding(4.dp, 6.dp, 16.dp, 22.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().background(Color(0xD9101114)).statusBarsPadding().padding(4.dp, 4.dp, 16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ vm.back() }) { Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = Color.White) }
                 Column(Modifier.weight(1f)) { Text(f.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis); Text("${st.currentPage + 1} / ${s.files.size}  ·  ${size(f.length())}", color = Color(0xCCFFFFFF), fontSize = 12.sp) } }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))).navigationBarsPadding().padding(top = 24.dp, bottom = 6.dp)) {
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xD9101114)).navigationBarsPadding().padding(top = 10.dp, bottom = 4.dp)) {
                 if (s.files.size > 1) LazyRow(state = strip, contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) { items(s.files.size) { i -> Preview(s.files[i], Modifier.size(if (i == st.currentPage) 54.dp else 44.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(9.dp)).clickable { scope.launch { st.scrollToPage(i) } }, 20.dp) } }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) { listOf<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>>(Triple("分享", IcShare) { share(c, listOf(f), vm) }, Triple("快传", IcSwap) { vm.quickFiles = listOf(f); vm.push(Screen.Quick) }, Triple("详情", IcInfo) { dlg = "info" }, Triple("打开方式", IcOut) { openOther(c, f, vm) }, Triple("删除", IcSweep) { dlg = "del" })
-                    .filter { if (vm.inVault(f)) it.first == "详情" else it.first != "删除" || !vm.onlyView(f) }.forEach { (t, i, a) -> val col = if (t == "删除") Color(0xFFFF8A80) else Color.White
-                        Column(Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).clickable(onClick = a).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) { Icon(i, null, Modifier.size(23.dp), tint = col); Text(t, Modifier.padding(top = 4.dp), color = col, fontSize = 12.sp) } } } }
+                val see = vm.onlyView(f); val secret = vm.inVault(f)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
+                    @Composable fun B(t: String, i: androidx.compose.ui.graphics.vector.ImageVector, m: Modifier = Modifier.weight(1f), col: Color = Color.White, a: () -> Unit) = Column(m.clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).clickable(onClick = a).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) { Icon(i, null, Modifier.size(24.dp), tint = col); Text(t, Modifier.padding(top = 4.dp), color = col, fontSize = 12.5.sp, maxLines = 1) }
+                    if (secret) B("详情", IcInfo) { dlg = "info" } else {
+                        B("分享", IcShare) { share(c, listOf(f), vm) }
+                        if (!see) { B("复制", IcCopy) { carry(false) }; B("移动", IcMove) { carry(true) }; B("删除", IcSweep, col = Color(0xFFFF8A80)) { dlg = "del" } }
+                        Box(Modifier.weight(1f)) { B("更多", androidx.compose.material.icons.Icons.Default.MoreVert, Modifier.fillMaxWidth()) { more = true }
+                            DropdownMenu(more, { more = false }) { @Composable fun M(t: String, g: () -> Unit) = DropdownMenuItem({ Text(t) }, { more = false; g() })
+                                M("快传") { vm.quickFiles = listOf(f); vm.push(Screen.Quick) }; M("打开方式") { openOther(c, f, vm) }; if (!see) M("放进私密文件夹") { vm.stack.removeAt(vm.stack.lastIndex); vm.toVault(listOf(f)) }; M("详情") { dlg = "info" } } } } } }
         }
     }
 }

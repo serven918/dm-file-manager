@@ -15,7 +15,10 @@ import com.dm.filemanager.ui.DMApp
 class MainActivity : ComponentActivity() {
     private val vm: MainVM by viewModels()
     override fun onCreate(b: Bundle?) {
-        super.onCreate(b); enableEdgeToEdge(); vm.checkAccess()
+        super.onCreate(b); enableEdgeToEdge(navigationBarStyle = androidx.activity.SystemBarStyle.auto(0, 0))
+        // 不让系统在导航键后面垫一层白底：看图时白色按键会看不见
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        vm.checkAccess()
         setContent { DMApp(vm, ::askAccess) }; if (b == null) go(intent)
     }
     private fun go(i: Intent?) { i?.getStringExtra("go")?.let { i.removeExtra("go"); vm.jump(it) } }

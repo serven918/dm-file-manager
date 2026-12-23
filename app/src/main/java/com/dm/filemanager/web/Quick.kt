@@ -65,7 +65,7 @@ object Quick {
     private fun bg(f: () -> Unit) { thread(isDaemon = true, name = "快传") { runCatching(f).onFailure { com.dm.filemanager.core.Log.add("快传", it) } } }
 
     /** 没开界面时（后台自动备份）也能用配对记录 */
-    @Synchronized fun ready(c: Context) { if (!::app.isInitialized) { app = c.applicationContext; pairs.load() } }
+    @Synchronized fun ready(c: Context) { app = c.applicationContext; pairs.load() }
     /** 软件开着就能收；只收配对过的设备发来的 */
     @Synchronized fun start(c: Context, dir: File) {
         if (!::app.isInitialized) { app = c.applicationContext; pairs.load() }
