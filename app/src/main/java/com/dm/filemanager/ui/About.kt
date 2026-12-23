@@ -109,7 +109,7 @@ private val SOFTS = listOf(
     Soft(R.drawable.app_player, "DM player", "手机", "播放器：连续剧自动归组、看过记录、隐藏视频、快传", "DM-player-", "apk"),
     Soft(R.drawable.app_pc_dm, "DM download", "电脑", "多线程下载：网页视频一键下载、断点续传、浏览器扩展", "DM-Setup-", "exe"),
     Soft(R.drawable.app_pc_player, "DM player", "电脑", "视频播放器 + 浏览器：常见格式都能放", "DM-player-Setup-", "exe"),
-    Soft(R.drawable.app_call, "通话记录文案", "手机", "通话录音自动变成文字，韩文、英文翻译成中文", "CallTranscript-v", "apk", "serven918/call-recording-copy", "apk"))
+    Soft(R.drawable.app_call, "DM通话记录文案", "手机", "通话录音自动识别成文字，其他语言翻译成中文，中文翻译成韩文", "CallTranscript-v", "apk", "serven918/call-recording-copy", "apk"))
 
 @Composable fun MyAppsPage(vm: MainVM) {
     val c = LocalContext.current
