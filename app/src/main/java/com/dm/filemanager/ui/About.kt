@@ -25,7 +25,7 @@ import java.io.File
 private const val QQ = "153666612"
 fun web(c: Context, u: String, vm: MainVM) = try { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) } catch (e: Exception) { vm.message = "没有找到浏览器" }
 
-@Composable fun AppIcon(s: Dp) = Box(Modifier.size(s).clip(RoundedCornerShape(s * 0.24f)).background(Color(0xFF0E5A47)), Alignment.Center) { Image(painterResource(R.drawable.ic_fg), null, Modifier.requiredSize(s * 1.5f)) }
+@Composable fun AppIcon(s: Dp) = Image(painterResource(R.drawable.app_icon), null, Modifier.size(s))
 @Composable private fun Card(c: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surfaceContainer), content = c)
 @Composable private fun Line(t: String, sub: String? = null, color: Color = Color.Unspecified, btn: Pair<String, () -> Unit>? = null, f: (() -> Unit)? = null) =
     Row((if (f != null) Modifier.clickable(onClick = f) else Modifier).fillMaxWidth().heightIn(min = 54.dp).padding(16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
