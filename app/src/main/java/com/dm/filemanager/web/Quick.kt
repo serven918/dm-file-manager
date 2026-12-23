@@ -64,6 +64,8 @@ object Quick {
     fun unpair(id: String) = pairs.remove(id)
     private fun bg(f: () -> Unit) { thread(isDaemon = true, name = "快传") { runCatching(f).onFailure { com.dm.filemanager.core.Log.add("快传", it) } } }
 
+    /** 没开界面时（后台自动备份）也能用配对记录 */
+    @Synchronized fun ready(c: Context) { if (!::app.isInitialized) { app = c.applicationContext; pairs.load() } }
     /** 软件开着就能收；只收配对过的设备发来的 */
     @Synchronized fun start(c: Context, dir: File) {
         if (!::app.isInitialized) { app = c.applicationContext; pairs.load() }
@@ -117,6 +119,16 @@ object Quick {
     fun source(c: Context, u: android.net.Uri): QuickTransfer.Source? = runCatching { val cr = c.applicationContext.contentResolver
         cr.query(u, null, null, null, null)!!.use { q -> q.moveToFirst(); val n = q.getString(q.getColumnIndexOrThrow(android.provider.OpenableColumns.DISPLAY_NAME)); val s = q.getColumnIndex(android.provider.OpenableColumns.SIZE).let { if (it < 0 || q.isNull(it)) -1L else q.getLong(it) }
             require(s >= 0); object : QuickTransfer.Source { override fun name() = n; override fun size() = s; override fun open() = cr.openInputStream(u)!! } } }.getOrNull()
+
+    /** 备份用：找到指定编号的设备。在后台线程调用 */
+    fun locate(id: String): Pair<String, Int>? { devices.firstOrNull { ids[key(it)] == id }?.let { d -> if (runCatching { QuickTransfer.hello(d.host, d.port)[0] == id }.getOrDefault(false)) return d.host to d.port }
+        val hold = runCatching { (app.getSystemService(Context.WIFI_SERVICE) as WifiManager).createMulticastLock("dm:backup").apply { acquire() } }.getOrNull()
+        try { repeat(3) { QuickTransfer.find(1500, QuickTransfer.UDP_PORT).forEach { d -> if (runCatching { QuickTransfer.hello(d.host, d.port)[0] == id }.getOrDefault(false)) return d.host to d.port } }; return null } finally { runCatching { hold?.release() } } }
+    /** 备份用：发一批，发完一个就告诉外面一次 */
+    fun push(host: String, port: Int, l: List<File>, stop: () -> Boolean, sent: (Int) -> Unit, on: (Int, String) -> Unit): QuickTransfer.Result { val k = QuickTransfer.Control(); var ok = 0
+        val src = l.map { QuickTransfer.fileSource(it) }
+        var at = -1; val r = try { QuickTransfer.send(host, port, myName, pairs, src, { i, _, n, _, _ -> if (stop()) k.stopped = true; while (ok < i) sent(ok++); if (i != at) { at = i; on(i, n) } }, k) } catch (e: Exception) { throw java.io.IOException("和对方的连接断了，下次会接着备份", e) }
+        while (ok < r.sent) sent(ok++); return r }
 
     fun send(host: String, port: Int, name: String, l: List<QuickTransfer.Source>, done: () -> Unit = {}) {
         if (l.isEmpty()) return

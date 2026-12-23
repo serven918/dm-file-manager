@@ -18,7 +18,7 @@ import java.io.File
 sealed interface Screen {
     data object Home : Screen
     data object Browser : Screen
-    data class Find(val kind: Kind?, val dir: File?) : Screen
+    data class Find(val kind: Kind?, val dir: File?, val task: String? = null) : Screen
     data object Duplicates : Screen
     data object Space : Screen
     data object Junk : Screen
@@ -34,6 +34,10 @@ sealed interface Screen {
     data object Vault : Screen
     data object Photos : Screen
     data object Tidy : Screen
+    data object Kit : Screen
+    data object Backup : Screen
+    data object Settings : Screen
+    data class Locked(val path: String, val name: String) : Screen
     data object AppDirs : Screen
     data class AppDir(val pkg: String, val name: String) : Screen
     data class Zip(val file: File) : Screen
@@ -149,7 +153,8 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     fun install(c: Context) { val f = upFile?.takeIf { it.isFile }; if (f == null) { up = Up.FOUND; download(); return }
         try { c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(com.dm.filemanager.ui.uriOf(c, f), "application/vnd.android.package-archive").addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)) } catch (e: Exception) { Log.add("打开安装", e); message = "打不开安装页面，请到 GitHub 下载" } }
 
-    init { JSONArray(sp.getString("marks", "[]")).let { a -> repeat(a.length()) { i -> marks += File(a.getString(i)) } } }
+    private fun readMarks() { runCatching { JSONArray(sp.getString("marks", "[]")).let { a -> repeat(a.length()) { i -> marks += File(a.getString(i)) } } } }
+    init { readMarks() }
 
     fun checkAccess() {
         val c = getApplication<Application>()
@@ -256,6 +261,42 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     /** 临时解开给自带的查看器看，锁上时删除 */
     fun peekVault(l: List<Vault.Item>, at: Int, show: (List<File>, Int) -> Unit) { val k = vaultKey ?: return; run("正在打开", done = { r: List<File> -> if (vaultKey === k) show(r, at.coerceIn(r.indices)) else vaultTemp.deleteRecursively() }) { p ->
         l.map { i -> val f = File(vaultTemp, i.file.nameWithoutExtension + "/" + i.name); if (!f.isFile || f.length() != i.size) { f.parentFile!!.mkdirs(); Vault.export(i, k, f, p) }; f } } }
+
+    // ---- 图片工具 ----
+    fun makePdf(l: List<File>, done: () -> Unit) = run("正在合成 PDF", done = { f: File -> done(); push(Screen.Pdf(f)); message = "已保存到 " + com.dm.filemanager.ui.pretty(f.parentFile!!) }) { p ->
+        val d = File(roots[0].second, "Documents"); if (!d.isDirectory && !d.mkdirs()) throw java.io.IOException("无法创建文件夹")
+        Kit.pdf(l, FileOps.unique(d, "图片_" + java.text.SimpleDateFormat("yyyyMMdd_HHmm", java.util.Locale.US).format(java.util.Date()) + ".pdf"), p).also { scanned(listOf(it)) } }
+    fun shrink(l: List<File>, level: Kit.Level, swap: Boolean, done: () -> Unit) = run("正在压缩", done = { r: List<Long> -> done(); message = if (r[0] == 0L) "已经很小了，不用再压缩" else "压缩了 ${r[0]} 个，从 ${size(r[1])} 变成 ${size(r[2])}" + (if (r[3] > 0) "；${r[3]} 个已经很小，没有动" else "") + (if (r[4] > 0) "；${r[4]} 个压缩不了" else "") }) { p ->
+        var n = 0L; var a = 0L; var b = 0L; var skip = 0L; var bad = 0L; val made = ArrayList<File>()
+        l.forEachIndexed { i, f -> p.say("${i + 1} / ${l.size}  ${f.name}"); val old = f.length()
+            try { val t = if (Kind.of(f.name) == Kind.VIDEO) VideoShrink.run(getApplication(), f, level, p) else Kit.shrink(f, level)
+                if (t == null) skip++ else { n++; a += old; b += t.length(); made += t; if (swap) Trash.put(f) } } catch (e: Cancelled) { scanned(made); throw e } catch (e: Exception) { bad++; Log.add("压缩", e) } }
+        scanned(made); listOf(n, a, b, skip, bad) }
+    private fun scanned(l: List<File>) { if (testRoots == null) android.media.MediaScannerConnection.scanFile(getApplication(), l.map { it.path }.toTypedArray(), null, null) }
+
+    // ---- 锁住的应用文件夹 ----
+    val lockedTemp = File(app.cacheDir, "locked")
+    /** 只是临时拷来看的文件：改了也写不回去 */
+    fun onlyView(f: File) = inVault(f) || Roots.inside(f, lockedTemp)
+    fun viewLocked(i: Locked.Item, show: (File) -> Unit) = run("正在打开", done = show) { p -> lockedTemp.deleteRecursively(); lockedTemp.mkdirs(); File(lockedTemp, i.name).also { Locked.copy(i, it, p) } }
+    fun copyLocked(l: List<Locked.Item>, from: String, done: () -> Unit) = run("正在拷出来", done = { d: File -> done(); message = "已拷到 " + com.dm.filemanager.ui.pretty(d) }) { p -> val d = File(roots[0].second, "Download/应用文件/" + from.replace('/', '_')); if (!d.isDirectory && !d.mkdirs()) throw java.io.IOException("无法创建文件夹")
+        l.forEach { i -> val t = FileOps.unique(d, i.name); try { Locked.copy(i, t, p) } catch (e: Exception) { if (t.exists()) FileOps.purge(t); throw e } }; d }
+    fun deleteLocked(l: List<Locked.Item>, done: () -> Unit) = run("正在彻底删除", done = { n: Int -> message = "已删除 $n 项"; done() }) { p -> var n = 0; l.forEach { p.say(it.name); Locked.delete(it); n++ }; n }
+
+    // ---- 备份 ----
+    fun backupNow() { val c = getApplication<Application>(); com.dm.filemanager.web.BackupService.start(c) }
+    /** 插上 U 盘或连着 Wi-Fi 打开软件时，自动接着备份 */
+    private var backupAt = 0L
+    fun backupAuto() { val c = getApplication<Application>(); val now = System.currentTimeMillis(); if (testRoots != null || !granted || !Backup.auto(c) || Backup.target(c) == null || Backup.running || now - backupAt < 30 * 60_000L) return; backupAt = now
+        val main = roots[0].second; viewModelScope.launch(Dispatchers.IO) { Backup.run(c, main, true) } }
+    fun saveSettings() = run("正在备份设置", done = { f: File -> message = "已保存到 " + com.dm.filemanager.ui.pretty(f.parentFile!!) + "/" + f.name }) { val d = File(roots[0].second, "Download/DM备份"); if (!d.isDirectory && !d.mkdirs()) throw java.io.IOException("无法创建文件夹")
+        FileOps.unique(d, "文件管理器设置_" + java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date()) + ".json").apply { writeText(Settings.out(getApplication())) } }
+    fun loadSettings(c: Context, u: android.net.Uri, done: () -> Unit) = run("正在恢复设置", done = { _: Int -> reload(); message = "设置已恢复"; done() }) { val t = c.contentResolver.openInputStream(u)!!.use { i -> val b = java.io.ByteArrayOutputStream(); val x = ByteArray(8192); while (true) { val n = i.read(x); if (n < 0) break; b.write(x, 0, n); if (b.size() > 1 shl 20) throw java.io.IOException("这不是设置文件") }; b.toString("UTF-8") }; Settings.load(getApplication(), t) }
+    private fun reload() { grid = sp.getBoolean("grid", false); hidden = sp.getBoolean("hidden", false); sort = SortBy.entries[sp.getInt("sort", 0)]; desc = sp.getBoolean("desc", false); style = sp.getString("style", "auto")!!; autoUp = sp.getBoolean("autoUp", true)
+        val t = sp.getBoolean("tidyAuto", false); tidyAuto = t; TidyJob.plan(getApplication(), t); if (sp.getBoolean("dual", false) != dual) toggleDual(); marks.clear(); readMarks(); refresh() }
+    /** 从桌面快捷按钮进来 */
+    fun jump(to: String) { if (!granted || job != null) return; while (stack.size > 1) stack.removeAt(stack.lastIndex); val main = roots[0].second
+        when (to) { "images" -> push(Screen.Find(Kind.IMAGE, null)); "down" -> File(main, "Download").let { if (it.isDirectory) openDir(it) }; "quick" -> push(Screen.Quick); "pc" -> push(Screen.Pc); "private" -> push(Screen.Vault); "clean" -> push(Screen.Photos); "search" -> push(Screen.Find(null, null)) } }
 
     // ---- 自动整理下载 ----
     val tidyLog = File(app.filesDir, "tidy.json"); val downloads get() = File(roots.firstOrNull()?.second ?: Environment.getExternalStorageDirectory(), "Download")

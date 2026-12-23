@@ -71,6 +71,7 @@ val IcRows = icon("M3,5h18v2H3zM3,11h18v2H3zM3,17h18v2H3z")
 val IcSort = icon("M3,18h6v-2H3v2zM3,6v2h18V6H3zM3,13h12v-2H3v2z")
 val IcPc = icon("M20,18c1.1,0 2,-0.9 2,-2V6c0,-1.1 -0.9,-2 -2,-2H4C2.9,4 2,4.9 2,6v10c0,1.1 0.9,2 2,2H0v2h24v-2h-4zM4,6h16v10H4V6z")
 
+val IcCloud = icon("M19.35,10.04C18.67,6.59 15.64,4 12,4 9.11,4 6.6,5.64 5.35,8.04 2.34,8.36 0,10.91 0,14c0,3.31 2.69,6 6,6h13c2.76,0 5,-2.24 5,-5 0,-2.64 -2.05,-4.78 -4.65,-4.96zM14,13v4h-4v-4H7l5,-5 5,5h-3z")
 val IcSwap = icon("M6.99,11L3,15l3.99,4v-3H14v-2H6.99v-3zM21,9l-3.99,-4v3H10v2h7.01v3L21,9z")
 val IcDown = icon("M19,9h-4V3H9v6H5l7,7 7,-7zM5,18v2h14v-2H5z")
 val IcImage = icon("M21,19V5c0,-1.1 -0.9,-2 -2,-2H5c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2zM8.5,13.5l2.5,3.01L14.5,12l4.5,6H5l3.5,-4.5z")
@@ -251,7 +252,9 @@ fun openFile(c: Context, f: File, vm: MainVM, siblings: List<File> = listOf(f)) 
             B("快传", IcSwap, Modifier.weight(1f)) { val l = files.filter { it.isFile }; if (l.isEmpty()) vm.message = "文件夹请先压缩，再用快传发" else { vm.quickFiles = l; if (l.size < files.size) vm.message = "已跳过文件夹，请先压缩再发"; clear(); vm.push(Screen.Quick) } }
             Box(Modifier.weight(1f)) { B("更多操作", androidx.compose.material.icons.Icons.Default.MoreVert, Modifier.fillMaxWidth()) { more = true }
                 DropdownMenu(more, { more = false }) { @Composable fun M(t: String, f: () -> Unit) = DropdownMenuItem({ Text(t) }, { more = false; f() })
-                    M(if (files.size == 1) "重命名" else "批量改名") { dlg = if (files.size == 1) "ren" else "batch" }; M("分享") { share(c, files, vm) }; M("放进私密文件夹") { val l = files.toList(); clear(); vm.toVault(l) }; M("压缩") { dlg = "zip" }
+                    M(if (files.size == 1) "重命名" else "批量改名") { dlg = if (files.size == 1) "ren" else "batch" }; M("分享") { share(c, files, vm) }; M("放进私密文件夹") { val l = files.toList(); clear(); vm.toVault(l) }; M("压缩成 ZIP") { dlg = "zip" }
+                    if (files.all { it.isFile && Kind.of(it.name) == Kind.IMAGE }) M("合成 PDF") { val l = files.toList(); vm.makePdf(l, clear) }
+                    if (files.all { it.isFile && Kind.of(it.name).let { k -> k == Kind.IMAGE || k == Kind.VIDEO } }) M(if (files.all { Kind.of(it.name) == Kind.IMAGE }) "把图片压小" else "把视频压小") { dlg = "small" }
                     if (otherPane != null) M("复制到另一栏") { dlg = "other" }
                     if (files.size == 1) { if (files[0].isFile) M("用其他应用打开") { openOther(c, files[0], vm) } else M(if (files[0] in vm.marks) "取消收藏" else "收藏") { vm.toggleMark(files[0]); clear() }; M("详情") { dlg = "info" } } } }
         }
@@ -261,6 +264,7 @@ fun openFile(c: Context, f: File, vm: MainVM, siblings: List<File> = listOf(f)) 
         "del" -> Ask("删除 ${fs.size} 项？", "会放进回收站，可以随时还原。", "删除", true, close) { vm.trash(fs, clear) }
         "ren" -> Input("重命名", fs[0].name, check = FileOps::nameError, onNo = close) { n -> vm.run("重命名", done = { _: File -> clear() }) { FileOps.rename(fs[0], n.trim()) } }
         "batch" -> Batch(vm, fs, close, clear)
+        "small" -> Smaller(vm, fs, close, clear)
         "zip" -> ZipDialog(vm, fs, here ?: fs[0].parentFile!!, close, clear)
         "other" -> Paste(vm, Clip(fs, false), otherPane!!, close)
         "info" -> Info(fs[0], close)

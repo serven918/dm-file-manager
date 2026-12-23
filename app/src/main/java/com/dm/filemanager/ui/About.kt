@@ -59,6 +59,7 @@ fun web(c: Context, u: String, vm: MainVM) = try { c.startActivity(Intent(Intent
                 Text(n, Modifier.padding(top = 8.dp), fontSize = 13.sp, maxLines = 1, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) } } } }
         Head("帮助与反馈"); Card {
             Line("版本更新内容", "每个版本改了什么") { vm.push(Screen.Help("更新内容")) }
+            Line("备份 / 恢复设置", "换手机、重装前先备份") { vm.push(Screen.Settings) }
             Line("使用说明", "每个功能怎么用") { vm.push(Screen.Help("使用说明")) }
             Line("日志", "出了问题点“导出”，再发给作者查原因。里面有手机型号和出错信息，可能包含文件名。", btn = "导出" to {
                 val f = File(c.cacheDir, "DM文件管理器日志.txt"); f.writeText("DM文件管理器 v$v · Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}\n\n" + Log.text().ifEmpty { "没有出错记录" }); share(c, listOf(f), vm) })

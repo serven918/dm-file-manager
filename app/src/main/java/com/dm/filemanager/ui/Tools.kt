@@ -63,9 +63,9 @@ private class Query(val name: String, val kind: Kind?, val content: String)
         if (hits.toList() != l) { hits.clear(); hits.addAll(l); val all = l.toSet(); sel.removeAll { it !in all } }; busy = false
     }
     val go = { if (name.isNotBlank() || content.isNotBlank() || kind != null) q = Query(name.trim(), kind, content.trim()) }
-    Page(if (sel.isNotEmpty()) "已选 ${sel.size} 项" else s.kind?.label ?: s.dir?.let { "在“${it.name}”里搜索" } ?: "搜索", vm,
+    Page(if (sel.isNotEmpty()) "已选 ${sel.size} 项" else s.task?.let { taskName(it) } ?: s.kind?.label ?: s.dir?.let { "在“${it.name}”里搜索" } ?: "搜索", vm,
         { if (hits.isNotEmpty()) TextButton({ if (sel.size == hits.size) sel.clear() else { sel.clear(); sel.addAll(hits) } }) { Text("全选") } },
-        { if (sel.isNotEmpty()) Actions(vm, sel, null, null) { sel.clear() } }) {
+        { if (sel.isNotEmpty()) { if (s.task != null) TaskBar(vm, s.task, sel) { sel.clear() } else Actions(vm, sel, null, null) { sel.clear() } } }) {
         Column {
             if (s.kind == null) { Panel(Modifier.padding(12.dp, 4.dp, 12.dp, 6.dp)) { Column(Modifier.padding(14.dp)) {
                 val ka = KeyboardActions(onSearch = { go() }); val ko = KeyboardOptions(imeAction = ImeAction.Search); val on = name.isNotBlank() || content.isNotBlank() || kind != null
@@ -78,7 +78,7 @@ private class Query(val name: String, val kind: Kind?, val content: String)
             } } }
             when { busy && hits.isEmpty() -> Wait("正在查找…"); q == null -> Empty("输入文件名或文字，或者选一个类型", androidx.compose.material.icons.Icons.Default.Search); hits.isEmpty() -> Empty("没有找到", androidx.compose.material.icons.Icons.Default.Search)
                 else -> { Text("${hits.size} 项" + if (busy) "，正在补全…" else "", Modifier.padding(16.dp, 6.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (s.kind == Kind.IMAGE || s.kind == Kind.VIDEO) PhotoWall(hits, sel, { f -> if (sel.isNotEmpty()) { if (!sel.remove(f)) sel += f } else openFile(c, f, vm, hits.toList()) }) { f -> if (!sel.remove(f)) sel += f }
+                    if (s.kind == Kind.IMAGE || s.kind == Kind.VIDEO) PhotoWall(hits, sel, { f -> if (sel.isNotEmpty() || s.task != null) { if (!sel.remove(f)) sel += f } else openFile(c, f, vm, hits.toList()) }) { f -> if (!sel.remove(f)) sel += f }
                     else { val ls = rememberLazyListState(); KeepVisible(ls, sel.isNotEmpty(), sel.lastOrNull()?.path); LazyColumn(state = ls, contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 20.dp)) { itemsIndexed(hits, key = { _, f -> f.path }) { k, f -> FileRow(f, f in sel, false, true, edge = (if (k == 0) 1 else 0) + (if (k == hits.lastIndex) 2 else 0), onClick = { if (sel.isNotEmpty()) { if (!sel.remove(f)) sel += f } else if (f.isDirectory) vm.openDir(f) else openFile(c, f, vm, hits.toList()) }) { if (!sel.remove(f)) sel += f } } } } } }
         }
     }
@@ -181,6 +181,7 @@ private class DirRow(val pkg: String, val name: String, val size: AppSize, val d
     Page("应用文件夹", vm, { if (!on) TextButton({ guide = true }) { Text("完整大小") } }) { if (r == null) Wait("正在统计应用大小…") else if (l == null) Empty("读取失败") else { val show = l.filter { it.name.contains(q, true) }
         LazyColumn(contentPadding = PaddingValues(12.dp, 0.dp, 12.dp, 24.dp)) {
             item { SearchBox(q, "查找应用") { q = it } }
+            if (Build.VERSION.SDK_INT >= 30) item { LockedCard(vm) }
             item { Spacer(Modifier.height(12.dp)) }
             itemsIndexed(show, key = { _, a -> a.pkg }) { k, a -> val t = if (k == 0) 20.dp else 0.dp; val b = if (k == show.lastIndex) 20.dp else 0.dp
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(t, t, b, b)).background(MaterialTheme.colorScheme.surfaceContainer).clickable { vm.push(Screen.AppDir(a.pkg, a.name)) }.padding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {

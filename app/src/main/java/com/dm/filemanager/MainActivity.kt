@@ -16,10 +16,12 @@ class MainActivity : ComponentActivity() {
     private val vm: MainVM by viewModels()
     override fun onCreate(b: Bundle?) {
         super.onCreate(b); enableEdgeToEdge(); vm.checkAccess()
-        setContent { DMApp(vm, ::askAccess) }
+        setContent { DMApp(vm, ::askAccess) }; if (b == null) go(intent)
     }
+    private fun go(i: Intent?) { i?.getStringExtra("go")?.let { i.removeExtra("go"); vm.jump(it) } }
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); go(i) }
     // 从设置页授权回来，或插拔 SD 卡、U 盘后回来，都重新读取一次
-    override fun onResume() { super.onResume(); vm.backVault(); vm.checkAccess(); vm.tidyNow(); vm.autoCheck(); com.dm.filemanager.web.Quick.show(true) }
+    override fun onResume() { super.onResume(); vm.backVault(); vm.checkAccess(); vm.tidyNow(); vm.backupAuto(); Widget.refresh(this); vm.autoCheck(); com.dm.filemanager.web.Quick.show(true) }
     override fun onStart() { super.onStart(); com.dm.filemanager.web.Quick.show(true) }
     override fun onStop() { com.dm.filemanager.web.Quick.show(false); vm.left(); super.onStop() }
     private fun askAccess() {
