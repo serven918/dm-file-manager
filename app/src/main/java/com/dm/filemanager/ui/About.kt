@@ -107,9 +107,10 @@ private val SOFTS = listOf(
     Soft(R.drawable.app_download, "DM download", "手机", "下载器：多线程下载、断点续传、静音模式、m3u8", "DM-download-", "apk"),
     Soft(R.drawable.app_browser, "DM browser", "手机", "浏览器：网页视频检测、一键下载、广告拦截、整页翻译", "DM-browser-", "apk"),
     Soft(R.drawable.app_player, "DM player", "手机", "播放器：连续剧自动归组、看过记录、隐藏视频、快传", "DM-player-", "apk"),
-    Soft(R.drawable.app_call, "DM通话记录文案", "手机", "通话录音自动识别成文字，其他语言翻译成中文，中文翻译成韩文", "CallTranscript-v", "apk", "serven918/call-recording-copy", "apk"),
     Soft(R.drawable.app_pc_dm, "DM download", "电脑", "多线程下载：网页视频一键下载、断点续传、浏览器扩展", "DM-Setup-", "exe"),
-    Soft(R.drawable.app_pc_player, "DM player", "电脑", "视频播放器 + 浏览器：常见格式都能放", "DM-player-Setup-", "exe"))
+    Soft(R.drawable.app_pc_player, "DM player", "电脑", "视频播放器 + 浏览器：常见格式都能放", "DM-player-Setup-", "exe"),
+    // 顺序（用户 12-23 要求）：正在用的在最上面，DM通话记录文案放最下面
+    Soft(R.drawable.app_call, "DM通话记录文案", "手机", "通话录音自动识别成文字，其他语言翻译成中文，中文翻译成韩文", "CallTranscript-v", "apk", "serven918/call-recording-copy", "apk"))
 
 @Composable fun MyAppsPage(vm: MainVM) {
     val c = LocalContext.current
