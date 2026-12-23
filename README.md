@@ -37,7 +37,7 @@ gradle :app:assembleRelease
 
 签名钥匙 `dm-files-release.jks` 和密码文件 `keystore.properties` **没有上传**。打正式包前请把自己保存的这两个文件放回项目根目录；换了钥匙，已安装的用户就无法直接更新。
 
-发布规矩：测试版只传 GitHub 的 `beta` 分支；正式版传 GitHub 的 `main`，同时同步到 Gitee（https://gitee.com/serven918/dm-file-manager ）。
+发布规矩：正式版传 GitHub 的 `main`，同时同步到 Gitee（https://gitee.com/serven918/dm-file-manager ）。
 
 “上传日志”用根目录的 `logkey.dat`（日志仓库的钥匙，**没有上传**），没有它也能打包，只是不能上传日志。
 
