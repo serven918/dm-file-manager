@@ -118,7 +118,7 @@ class UiTest {
     }
     @Test fun search() { c.onNodeWithContentDescription("搜索").performClick(); c.onAllNodes(hasSetTextAction())[0].performTextInput("IMG"); c.onNode(hasText("搜索") and hasClickAction()).performClick(); wait("IMG_01.png"); shot("13-search") }
     @Test @Config(qualifiers = "+night") fun dark() { wait("内部存储"); shot("14-dark") }
-    @Test fun more() { c.onNodeWithContentDescription("我的软件").performClick(); wait("DM browser"); shot("16-apps"); back(); c.onNodeWithContentDescription("关于").performClick(); wait("开发者"); shot("17-about")
+    @Test fun more() { c.onNodeWithContentDescription("我的软件").performClick(); wait("DM browser"); wait("通话记录文案"); shot("16-apps"); back(); c.onNodeWithContentDescription("关于").performClick(); wait("开发者"); shot("17-about")
         for (t in listOf("版本更新内容" to "正在用", "使用说明" to "基本操作", "隐私政策" to "会联网的情况", "客服中心" to "联系方式")) { c.onNodeWithText(t.first).performScrollTo().performClick(); wait(t.second); if (t.first == "使用说明") shot("18-help"); back() } }
     /** 私密文件夹：设密码、放进去、看、取出、锁上 */
     @Test fun vault() { val v = vm(); val f = File(r, "DCIM/IMG_01.png"); val raw = f.readBytes(); c.onNodeWithText("私密文件夹").performScrollTo().performClick(); wait("设置一个密码"); shot("50-vault-new")

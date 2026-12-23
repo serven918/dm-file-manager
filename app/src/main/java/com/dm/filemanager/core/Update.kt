@@ -12,9 +12,9 @@ import java.util.*
 /** 检查更新、我的软件：都从 GitHub 读公开信息，不带任何个人信息 */
 object Update {
     const val REPO = "serven918/dm-file-manager"
-    const val DM_REPO = "serven918/download-manager"
+    const val DM_REPO = "serven918/dm-release"
     const val PREFIX = "DM-files-"
-    fun page(repo: String) = "https://github.com/$repo/tree/main/release"
+    fun page(repo: String, dir: String = "release") = "https://github.com/$repo/tree/main/$dir"
     /** 收哪个分支的更新 */
     @Volatile var beta = false
     private const val GATE = "cab9504a4cfac1db3166c7434d0d46d2c9681069882b3346a60dabc08cde23a9"
@@ -47,9 +47,9 @@ object Update {
         } finally { c.disconnect(); part.delete() }
     }
     /** 在 release 文件夹里找某个软件最新的安装包 */
-    fun latest(repo: String, prefix: String, ext: String): String? = pick(get("https://api.github.com/repos/$repo/contents/release?ref=main", "application/vnd.github+json"), prefix, ext)?.let { "https://github.com/$repo/raw/main/release/$it" }
+    fun latest(repo: String, prefix: String, ext: String, dir: String = "release"): String? = pick(get("https://api.github.com/repos/$repo/contents/$dir?ref=main", "application/vnd.github+json"), prefix, ext)?.let { "https://github.com/$repo/raw/main/$dir/$it" }
     fun pick(json: String, prefix: String, ext: String): String? {
-        val re = Regex("^" + Regex.escape(prefix) + "(\\d+\\.\\d+\\.\\d+)\\." + ext + "$"); val a = JSONArray(json)
+        val re = Regex("^" + Regex.escape(prefix) + "(\\d+(?:\\.\\d+){1,2})\\." + ext + "$"); val a = JSONArray(json)
         return List(a.length()) { a.getJSONObject(it).getString("name") }.mapNotNull { n -> re.find(n)?.let { it.groupValues[1] to n } }.maxWithOrNull { x, y -> cmp(x.first, y.first) }?.second
     }
     fun cmp(a: String, b: String): Int { val x = a.split('.').map { it.toIntOrNull() ?: 0 }; val y = b.split('.').map { it.toIntOrNull() ?: 0 }

@@ -102,11 +102,12 @@ fun web(c: Context, u: String, vm: MainVM) = try { c.startActivity(Intent(Intent
         Text(when (k) { 'x' -> "取消"; '<' -> "删除"; else -> k.toString() }, fontSize = if (k.isDigit()) 22.sp else 15.sp, fontWeight = if (k.isDigit()) FontWeight.Medium else FontWeight.Normal, color = if (k.isDigit()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant) } } } }
 }
 
-private class Soft(val icon: Int, val name: String, val on: String, val about: String, val prefix: String, val ext: String)
+private class Soft(val icon: Int, val name: String, val on: String, val about: String, val prefix: String, val ext: String, val repo: String = Update.DM_REPO, val dir: String = "release")
 private val SOFTS = listOf(
     Soft(R.drawable.app_download, "DM download", "手机", "下载器：多线程下载、断点续传、静音模式、m3u8", "DM-download-", "apk"),
     Soft(R.drawable.app_browser, "DM browser", "手机", "浏览器：网页视频检测、一键下载、广告拦截、整页翻译", "DM-browser-", "apk"),
     Soft(R.drawable.app_player, "DM player", "手机", "播放器：连续剧自动归组、看过记录、隐藏视频、快传", "DM-player-", "apk"),
+    Soft(R.drawable.app_call, "通话记录文案", "手机", "通话录音自动变成文字，韩文、英文翻译成中文", "CallTranscript-v", "apk", "serven918/call-recording-copy", "apk"),
     Soft(R.drawable.app_pc_dm, "DM download", "电脑", "多线程下载：网页视频一键下载、断点续传、浏览器扩展", "DM-Setup-", "exe"),
     Soft(R.drawable.app_pc_player, "DM player", "电脑", "视频播放器 + 浏览器：常见格式都能放", "DM-player-Setup-", "exe"))
 
@@ -114,9 +115,9 @@ private val SOFTS = listOf(
     val c = LocalContext.current
     Page("我的软件", vm) { LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Text("都是 serven918 开发的，免费无广告。点一下就下载最新版。", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        item { AppCard({ AppIcon(46.dp) }, "DM文件管理器", "正在用", "文件管理、压缩包、清理、电脑连接", true, null) }
+        item { AppCard({ AppIcon(46.dp) }, "DM文件管理器", "正在用", "文件管理、私密文件夹、清理、照片备份、电脑连接", true, null) }
         items(SOFTS) { s -> AppCard({ Image(painterResource(s.icon), null, Modifier.size(46.dp)) }, s.name, s.on, s.about, false) {
-            vm.run("正在查找 ${s.name} 最新版", done = { u: String -> web(c, u, vm) }) { runCatching { Update.latest(Update.DM_REPO, s.prefix, s.ext) }.getOrNull() ?: Update.page(Update.DM_REPO) } } }
+            vm.run("正在查找 ${s.name} 最新版", done = { u: String -> web(c, u, vm) }) { runCatching { Update.latest(s.repo, s.prefix, s.ext, s.dir) }.getOrNull() ?: Update.page(s.repo, s.dir) } } }
     } }
 }
 @Composable private fun AppCard(icon: @Composable () -> Unit, n: String, tag: String, d: String, me: Boolean, f: (() -> Unit)?) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
