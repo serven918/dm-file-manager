@@ -6,3 +6,6 @@ local.properties
 *.jks
 *.keystore
 keystore.properties
+# 日志仓库的钥匙：不要上传
+secret/
+logkey.dat

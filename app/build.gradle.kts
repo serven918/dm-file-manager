@@ -8,7 +8,8 @@ val ver = groovy.json.JsonSlurper().parse(rootProject.file("version.json")) as M
 // 签名钥匙不在仓库里；没有它时只能打调试包
 val keyFile = rootProject.file("dm-files-release.jks")
 val keyPass = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { f -> Properties().apply { f.inputStream().use { load(it) } }.getProperty("password") }
-val notes = tasks.register<Copy>("copyNotes") { from(rootProject.file("CHANGELOG.md")); into(layout.buildDirectory.dir("notes")) }
+// logkey.dat：日志仓库的钥匙（打乱过，和其他 DM 软件一样），不在代码仓库里；没有它时“上传日志”不能用
+val notes = tasks.register<Copy>("copyNotes") { from(rootProject.file("CHANGELOG.md"), rootProject.file("logkey.dat")); into(layout.buildDirectory.dir("notes")) }
 tasks.named("preBuild") { dependsOn(notes) }
 // libarchive 只有 Java 接口和 .so，没有用到新系统的资源；它声明要用更新的 compileSdk 只是打包时的默认值
 tasks.matching { it.name.startsWith("check") && it.name.endsWith("AarMetadata") }.configureEach { enabled = false }

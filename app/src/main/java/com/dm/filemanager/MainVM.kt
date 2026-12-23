@@ -262,6 +262,16 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     fun peekVault(l: List<Vault.Item>, at: Int, show: (List<File>, Int) -> Unit) { val k = vaultKey ?: return; run("正在打开", done = { r: List<File> -> if (vaultKey === k) show(r, at.coerceIn(r.indices)) else vaultTemp.deleteRecursively() }) { p ->
         l.map { i -> val f = File(vaultTemp, i.file.nameWithoutExtension + "/" + i.name); if (!f.isFile || f.length() != i.size) { f.parentFile!!.mkdirs(); Vault.export(i, k, f, p) }; f } } }
 
+    // ---- 上传日志（和其他 DM 软件同样的办法：点了才传，传到作者的私有仓库 dm-logs）----
+    var logKey: () -> com.dm.core.LogUpload.Builtin? = { com.dm.core.LogUpload.builtin(runCatching { getApplication<Application>().assets.open("logkey.dat").use { it.readBytes().decodeToString() } }.getOrNull()) }
+    /** 第一次要先说清楚传什么、给谁 */
+    var logAgreed by mutableStateOf(sp.getBoolean("logAgreed", false)); private set
+    var logDone by mutableStateOf<Pair<Boolean, String>?>(null)
+    fun logText() = "DM文件管理器 v${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}\n" + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US).format(java.util.Date()) + "\n存储：" + roots.joinToString { it.first + " 剩 " + size(it.second.usableSpace) } + "\n自动备份：${Backup.auto(getApplication())} ${Backup.target(getApplication())?.kind ?: "没选"}，后台运行：${AutoBackup.free(getApplication())}，自动整理：$tidyAuto\n\n" + Log.text().ifEmpty { "没有出错记录" }
+    fun uploadLog() { logAgreed = true; save { putBoolean("logAgreed", true) }; val k = logKey(); if (k == null) { logDone = false to "这个版本没有带日志仓库，请更新到最新版，或者点“导出”发给作者"; return }
+        run("正在把日志交给开发者", onError = { e -> Log.add("上传日志", e); logDone = false to (e.message ?: "网络不通，请稍后再试"); true }, done = { n: String -> logDone = true to "日志已经交给开发者：$n" }) {
+            val path = com.dm.core.LogUpload.pathFor("android-files", Build.MODEL, java.util.Date()); com.dm.core.LogUpload.upload(k.repo, k.token, k.branch, path, logText().toByteArray()); path.substringAfterLast('/') } }
+
     // ---- 图片工具 ----
     fun makePdf(l: List<File>, done: () -> Unit) = run("正在合成 PDF", done = { f: File -> done(); push(Screen.Pdf(f)); message = "已保存到 " + com.dm.filemanager.ui.pretty(f.parentFile!!) }) { p ->
         val d = File(roots[0].second, "Documents"); if (!d.isDirectory && !d.mkdirs()) throw java.io.IOException("无法创建文件夹")

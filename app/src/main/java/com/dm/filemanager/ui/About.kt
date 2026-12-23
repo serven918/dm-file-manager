@@ -37,6 +37,9 @@ fun web(c: Context, u: String, vm: MainVM) = try { c.startActivity(Intent(Intent
 @Composable fun AboutPage(vm: MainVM) {
     val c = LocalContext.current; val v = BuildConfig.VERSION_NAME; var taps by remember { mutableIntStateOf(0) }; var last by remember { mutableLongStateOf(0L) }; var pin by remember { mutableStateOf<String?>(null) }; var bad by remember { mutableStateOf<String?>(null) }
     pin?.let { p -> PinBox(p, bad, { x -> pin = x; bad = null; if (x.length == 4) { bad = vm.tryGate(x); pin = if (bad == null) null else ""; if (pin == null) vm.message = "已显示“接收测试版更新”" } }) { pin = null } }
+    var askLog by remember { mutableStateOf(false) }
+    if (askLog) Ask("上传日志", "日志会交给开发者，用来查出问题在哪里。\n日志里有手机型号、软件设置和出错信息，可能包含文件名，没有密码，也没有你的文件。\n只在你点“上传”时才传。", "上传", onNo = { askLog = false }) { vm.uploadLog() }
+    vm.logDone?.let { (ok, t) -> AlertDialog({ vm.logDone = null }, title = { Text(if (ok) "上传好了" else "没有上传", fontSize = 20.sp, fontWeight = FontWeight.Bold) }, text = { Text(t, lineHeight = 22.sp) }, confirmButton = { TextButton({ vm.logDone = null }) { Text("知道了") } }) }
     Page("关于 DM文件管理器", vm) { Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp, 4.dp, 16.dp, 40.dp).navigationBarsPadding()) {
         Card {
             Row(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.linearGradient(LocalGrad.current)).padding(18.dp, 20.dp), verticalAlignment = Alignment.CenterVertically) { AppIcon(60.dp)
@@ -61,8 +64,9 @@ fun web(c: Context, u: String, vm: MainVM) = try { c.startActivity(Intent(Intent
             Line("版本更新内容", "每个版本改了什么") { vm.push(Screen.Help("更新内容")) }
             Line("备份 / 恢复设置", "换手机、重装前先备份") { vm.push(Screen.Settings) }
             Line("使用说明", "每个功能怎么用") { vm.push(Screen.Help("使用说明")) }
-            Line("日志", "出了问题点“导出”，再发给作者查原因。里面有手机型号和出错信息，可能包含文件名。", btn = "导出" to {
-                val f = File(c.cacheDir, "DM文件管理器日志.txt"); f.writeText("DM文件管理器 v$v · Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}\n\n" + Log.text().ifEmpty { "没有出错记录" }); share(c, listOf(f), vm) })
+            Row(Modifier.fillMaxWidth().padding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f).padding(end = 10.dp)) { Text("日志"); Text("出了问题点“上传”，把日志交给作者查原因（点了才传，没有密码）", fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("自己导出", Modifier.clip(RoundedCornerShape(8.dp)).clickable { val f = File(c.cacheDir, "DM文件管理器日志.txt"); f.writeText(vm.logText()); share(c, listOf(f), vm) }.padding(vertical = 4.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.primary) }
+                Button({ if (vm.logAgreed) vm.uploadLog() else askLog = true }, contentPadding = PaddingValues(18.dp, 0.dp)) { Text("上传") } }
             Line("QQ群", QQ, btn = "复制" to { c.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("QQ群", QQ)); vm.message = "已复制 QQ群号 $QQ" })
         }
         Head("协议与隐私"); Card { listOf("用户协议", "隐私政策", "侵权投诉指引", "客服中心").forEach { p -> Line(p, if (p == "隐私政策") "不收集、不上传你的任何文件" else null) { vm.push(Screen.Help(p)) } } }
